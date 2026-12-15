@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#18222b">
+  <title>Masjid al-Haram · Mataf Walkthrough</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./css/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <main id="viewer" aria-label="Masjid al-Haram 3D walkthrough">
+    <canvas id="scene" aria-label="Interactive view of the Mataf courtyard"></canvas>
+    <section class="panel" aria-label="Walkthrough controls">
+      <header>
+        <svg class="seal" viewBox="-25 -25 50 50" aria-hidden="true">
+          <path d="M0-23 7-16H16V-7L23 0 16 7V16H7L0 23-7 16H-16V7L-23 0-16-7V-16H-7Z"/>
+          <path d="M0-19 5-6 19 0 5 6 0 19-5 6-19 0-5-6Z"/>
+          <path d="M-13-13 0-8 13-13 8 0 13 13 0 8-13 13-8 0Z"/>
+          <rect x="-3" y="-3" width="6" height="6" transform="rotate(45)" fill="currentColor"/>
+        </svg>
+        <div><h1>Masjid al-Haram</h1><p>Mataf <span>·</span> Stage 03</p></div>
+      </header>
+      <div class="telemetry">
+        <div class="row">
+          <h2>Position <small>(m)</small></h2>
+          <span id="mode">Walk</span>
+        </div>
+        <div id="position">
+          <span>X <output id="x">—</output></span>
+          <span>Y <output id="y">—</output></span>
+          <span>Z <output id="z">—</output></span>
+        </div>
+      </div>
+      <div class="guide">
+        <div><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>Walk</div>
+        <div><span><kbd>Shift</kbd></span>Sprint</div>
+        <div><span><kbd>Space</kbd></span>Jump / Ascend</div>
+        <div id="descend" hidden><span><kbd>Q</kbd></span>Descend</div>
+        <div><span><kbd>F</kbd></span>Walk / Fly</div>
+        <div><span><kbd>C</kbd></span>Bird’s-eye view</div>
+      </div>
+    </section>
+    <div class="compass" aria-label="Compass">
+      <svg viewBox="-46 -46 92 92" aria-hidden="true">
+        <circle r="39" opacity=".48"/>
+        <circle r="35" stroke-dasharray="1 5.10865" stroke-width="3" opacity=".7"/>
+        <g id="needle">
+          <text y="-22" text-anchor="middle">N</text>
+          <path fill="currentColor" d="M0-18 6 6 0 2-6 6Z"/>
+          <path fill="#fff" d="M0 19 6 6 0 2-6 6Z" opacity=".8"/>
+        </g>
+      </svg>
+    </div>
+    <div id="scale" hidden>80 m</div>
+    <div id="entry">
+      <button id="start" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="5" y="1.5" width="14" height="21" rx="7"/>
+          <path d="M12 6v4"/>
+        </svg>
+        <span>Loading scene…</span>
+      </button>
+      <p id="status" role="status" hidden></p>
+    </div>
+    <button id="fullscreen" aria-label="Enter fullscreen" title="Enter fullscreen" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M3 9V3H9 M15 3H21V9 M21 15V21H15 M9 21H3V15"/>
+      </svg>
+    </button>
+    <noscript>Enable JavaScript to explore the courtyard.</noscript>
+  </main>
+  <script type="module">
+    import('./js/main.js').catch(error => {
+      console.error(error);
+      document.querySelector('#start').hidden = true;
+      const status = document.querySelector('#status');
+      status.hidden = false;
+      status.textContent = location.protocol === 'file:'
+        ? 'Serve this folder over HTTP to load the JavaScript modules.'
+        : 'Could not start the scene. Check WebGL 2 support and access to cdn.jsdelivr.net, then reload.';
+    });
+  </script>
+</body>
+</html>
