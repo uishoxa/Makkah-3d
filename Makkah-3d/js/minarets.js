@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { finishInstances } from './instances.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildExpansionHalls } from './halls.js';
 import { PLAN } from './world.js';
@@ -306,7 +307,7 @@ class Assembly {
       const mesh=new THREE.InstancedMesh(merged,material,this.matrices.length);
       mesh.name=this.name;
       this.matrices.forEach((matrix,i)=>mesh.setMatrixAt(i,matrix));
-      mesh.computeBoundingSphere();
+      finishInstances(mesh,true);
       parent.add(mesh);
       for(const part of parts) part.dispose();
     }
@@ -836,6 +837,9 @@ function passageStructure(plan,inner,m,colliders,assemblies,halls) {
   const span=Math.ceil(Math.max(...plan.outline.map(p=>p.length()))/spacing);
   for(let i=-span;i<=span;i++) for(let j=-span;j<=span;j++) {
     if(!i || !j) continue;
+    // The Mas'a piers replace the generic centre row beneath the
+    // clerestory and pavilions, including its beam and collision grid.
+    if(j*spacing===162 && i*spacing>=-142 && i*spacing<=277) continue;
     const p=north.clone().multiplyScalar(i*spacing).addScaledVector(east,j*spacing);
     if(outside.distance(p.x,p.y)>-12 || inside.distance(p.x,p.y)<7) continue;
     if(plan.gates.some(g=>{
@@ -857,7 +861,7 @@ function passageStructure(plan,inner,m,colliders,assemblies,halls) {
   assemblies.push(supports,beam);
 }
 
-// A ground-space shadow atlas keeps the dynamic 2K shadow budget on the
+// A ground-space shadow atlas keeps the cached daylight shadow map on the
 // Kiswah and avoids rendering the entire complex into a second shadow map.
 function plazaShadows(floor,plan,sun,extent) {
   const shade=texture(2048,(ctx,n)=>{

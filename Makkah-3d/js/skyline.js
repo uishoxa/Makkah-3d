@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { finishInstances } from './instances.js';
 
 const { PI, sin, cos, abs, floor, hypot, max, min } = Math;
 const TAU = PI * 2;
@@ -234,15 +235,16 @@ class Kit {
     this.add('rod',()=>new THREE.CylinderGeometry(.5,.5,1,8),mat,0,0,0);
     this.groups.get('rod-'+mat.id).matrices.at(-1).multiply(matrix);
   }
-  emit(root) {
+  emit(root,copies=1) {
     const group=new THREE.Group();
     group.name=this.name;
     for(const {key,material,matrices,colors} of this.groups.values()) {
-      const mesh=new THREE.InstancedMesh(this.shapes.get(key),material,matrices.length);
+      const mesh=new THREE.InstancedMesh(this.shapes.get(key),material,matrices.length*copies);
       mesh.name=this.name+' • '+key;
       matrices.forEach((matrix,i)=>mesh.setMatrixAt(i,matrix));
       colors.forEach((color,i)=>mesh.setColorAt(i,color));
-      mesh.computeBoundingSphere();
+      finishInstances(mesh,this.name==='Abraj • granite entrance' ||
+        this.name==='Dark marble paths and geometric inlays' || this.name==='Multi-lamp piazza poles');
       group.add(mesh);
     }
     root.add(group);
@@ -283,98 +285,527 @@ function arch(kit,m,x,y,z,w,h,trim=m.light) {
   for(const ratio of [.23,.52,.669]) kit.box(m.bronze,x,y+h*ratio,z+.835,w*.828,.14,.112);
 }
 
+// Abraj Al Bait uses its own finishes. Keep the existing palette for the
+// western district and the piazza. Stone courses use metres in tower space.
+function abrajFinishes(base) {
+  const envMap=base.gold.envMap;
+  const material=(color,properties={})=>new THREE.MeshStandardMaterial({color,...properties});
+  const random=generator(98103);
+  const masonry=paint(768,768,(ctx,n)=>{
+    const pixels=ctx.createImageData(n,n);
+    for(let y=0;y<n;y++) for(let x=0;x<n;x++) {
+      const u=x*TAU/n,v=y*TAU/n;
+      const streak=sin(u*4+v*3+.44*sin(8*v)+.13*cos(25*u+17*v));
+      const grain=197+10*sin(u*6+v*8)+12*streak+54*(random()-.5)+54*random()**10;
+      const shade=(x%192<2 || y%96<2) ? .67 : 1;
+      pixels.data.set([grain*shade,grain*shade,grain*shade,255],4*(y*n+x));
+    }
+    ctx.putImageData(pixels,0,0);
+  },true);
+  function stone(color,roughness) {
+    const mat=material(color,{map:masonry,bumpMap:masonry,bumpScale:.12,roughness});
+    mat.onBeforeCompile=shader=>{
+      shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>',`
+        #include <uv_vertex>
+        vec3 p = (instanceMatrix * vec4(position,1.)).xyz;
+        vec3 n = abs(mat3(instanceMatrix) * normal);
+        vMapUv = (n.y > max(n.x,n.z) ? p.xz : vec2(n.x > n.z ? p.z : p.x,p.y))/7.2;
+        vBumpMapUv = vMapUv;
+      `);
+    };
+    return mat;
+  }
+  const plaque=paint(2048,256,ctx=>{
+    const fill=ctx.createLinearGradient(0,0,0,256);
+    fill.addColorStop(0,'#08765e');fill.addColorStop(1,'#004433');
+    ctx.fillStyle=fill;ctx.fillRect(0,0,2048,256);
+    ctx.strokeStyle='#dfbb65';ctx.lineWidth=5;ctx.strokeRect(11,11,2026,234);
+    ctx.fillStyle='#f8df98';
+    lettering(ctx,'وقف الملك عبدالعزيز للحرمين الشريفين',1024,130,1900,193);
+  });
+  const halo=paint(128,128,ctx=>{
+    const gradient=ctx.createRadialGradient(64,64,0,64,64,64);
+    gradient.addColorStop(0,'rgba(255,195,94,.8)');
+    gradient.addColorStop(.23,'rgba(254,160,75,.32)');
+    gradient.addColorStop(1,'rgba(255,136,55,0)');
+    ctx.fillStyle=gradient;
+    ctx.fillRect(0,0,128,128);
+  });
+  const relief=paint(256,256,ctx=>{
+    ctx.translate(128,128);
+    ctx.fillStyle='#b38446';ctx.fillRect(-128,-128,256,256);
+    for(let i=0;i<16;i++) {
+      ctx.rotate(PI/8);
+      ctx.strokeStyle='#f5d58c';ctx.lineWidth=5;
+      ctx.beginPath();ctx.ellipse(0,64,13,51,0,0,TAU);ctx.stroke();
+    }
+    for(const r of [118,107,53,39,23]) {
+      ctx.beginPath();ctx.arc(0,0,r,0,TAU);
+      ctx.strokeStyle='#604326';ctx.lineWidth=7;ctx.stroke();
+      ctx.strokeStyle='#fff1ac';ctx.lineWidth=3;ctx.stroke();
+    }
+  });
+  const reflective={roughness:.12,metalness:.85,envMap,envMapIntensity:1.03};
+  // Vary blinds and the shade below each floor slab across the glazing.
+  // Keep reflections view-dependent by modulating the physical glass shader.
+  function glazing(color) {
+    const mat=material(color,reflective);
+    mat.onBeforeCompile=shader=>{
+      shader.vertexShader='varying vec3 facade;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        facade = (instanceMatrix * vec4(position,1.)).xyz;
+      `);
+      shader.fragmentShader='varying vec3 facade;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+        vec2 bay = vec2((facade.x+facade.z)*.51,facade.y/4.1);
+        vec2 id = floor(bay);
+        float blinds = fract(52.982 * fract(dot(id,vec2(.06711,.00584))));
+        float level = fract(bay.y);
+        float shade = .74 + .32*blinds - .19*smoothstep(.78,1.,level);
+        outgoingLight *= shade;
+        outgoingLight += vec3(.036,.032,.022)*step(.87,blinds)*smoothstep(.5,.55,level);
+        #include <opaque_fragment>
+      `);
+    };
+    return mat;
+  }
+  return {...base,
+    glow:new THREE.MeshBasicMaterial({map:halo,transparent:true,blending:THREE.AdditiveBlending,
+      depthWrite:false,toneMapped:false}),
+    basalt:stone(0x62555a,.47), ashlar:stone(0xffdeaf,.72),
+    coffee:material(0x57382e,{envMap,metalness:.29,roughness:.37}),
+    shadow:material(0x302321), reveal:material(0x966943),
+    brass:material(0xe1a34a,{envMap,roughness:.28,metalness:.74}),
+    teal:glazing(0x479997),
+    transom:glazing(0x245863),
+    lobbyGlass:material(0x297968,{...reflective,transparent:true,depthWrite:false,opacity:.45,side:THREE.DoubleSide,forceSinglePass:true}),
+    plaque:material(0xffffff,{map:plaque,emissiveMap:plaque,emissive:0xffdfac,emissiveIntensity:.33}),
+    relief:material(0xffffff,{map:relief,bumpMap:relief,bumpScale:.19,envMap,metalness:.4,roughness:.38}),
+    sapphire:material(0x115c93,{...reflective,emissive:0x062b50}),
+    mullion:material(0xb0b5a8,{envMap,metalness:.53,roughness:.32})
+  };
+}
+
+// A two-centred arch in units of its half span. Spring, crown, glass,
+// stone joints and soffit all follow the same pair of circular arcs.
+function lancetPoint(t,r=1) {
+  const a=(1-abs(t))*Math.acos(.32);
+  return new THREE.Vector2(Math.sign(t)*r*(cos(a)-.32)/.68,r*sin(a)/.68);
+}
+
+function archBand(inner,outer,parity) {
+  const count=24;
+  if(parity===null) {
+    const points=[];
+    for(let i=0;i<=count;i++) points.push(lancetPoint(i/12-1,inner));
+    for(let i=count;i>=0;i--) points.push(lancetPoint(i/12-1,outer));
+    return new THREE.ExtrudeGeometry(new THREE.Shape(points),{depth:1,bevelEnabled:false});
+  }
+  const paths=[];
+  for(let i=0;i<count;i++) {
+    if(i%2!==parity) continue;
+    const a=2*i/count-1,b=2*(i+1)/count-1;
+    const block=new THREE.Shape([lancetPoint(a,inner),lancetPoint(b,inner),
+      lancetPoint(b,outer),lancetPoint(a,outer)]);
+    paths.push(block);
+  }
+  return new THREE.ExtrudeGeometry(paths,{depth:1,bevelEnabled:false});
+}
+
+function band(kit,mat,x,spring,z,r,depth,inner,outer,parity=null) {
+  kit.add('arch course '+[inner,outer,parity],()=>archBand(inner,outer,parity),
+    mat,x,spring,z,r,r,depth);
+}
+
+function spandrel(kit,mat,x,spring,z,r,depth) {
+  kit.add('cut spandrel',()=>{
+    const points=[new THREE.Vector2(-1,1.45),new THREE.Vector2(1,1.45)];
+    for(let i=0;i<=24;i++) points.push(lancetPoint(1-i/12));
+    return new THREE.ExtrudeGeometry(new THREE.Shape(points),{depth:1,bevelEnabled:false});
+  },mat,x,spring,z,r,r,depth);
+}
+
+function medallion(kit,m,x,y,z,r) {
+  kit.add('gilt roundel',()=>new THREE.CircleGeometry(1,32),m.relief,x,y,z,r,r,1);
+  kit.add('rolled rim',()=>new THREE.TorusGeometry(1,.079,6,32),m.gold,x,y,z,r,r,r);
+}
+
+function lantern(kit,m,x,y,z) {
+  kit.box(m.bronze,x,y+1.13,z-.39,.12,.13,1.05);
+  kit.drum(m.brass,x,z,y+.68,y+1.15,.075,.075,6);
+  kit.drum(m.brass,x,z,y+.58,y+.93,.43,.07,6);
+  kit.drum(m.warm,x,z,y-.64,y+.58,.32,.36,6);
+  kit.drum(m.brass,x,z,y-.93,y-.64,.058,.42,6);
+  for(let i=0;i<6;i++) {
+    const a=TAU*i/6+PI/6;
+    kit.box(m.bronze,x+.347*sin(a),y,z+.347*cos(a),.047,1.28,.047,a);
+  }
+  kit.ball(m.gold,x,y-1,z,.091);
+  kit.panel(m.glow,x,y,z+.41,2.2,3.3);
+}
+
+function flutedColumn(kit,m,x,z,h,r) {
+  kit.add('fluted porphyry',()=>{
+    const g=new THREE.CylinderGeometry(.94,1,1,80,1,true);
+    const p=g.attributes.position;
+    for(let i=0;i<p.count;i++) {
+      const f=[1,.962,.915,.962][(i%81)%4];
+      p.setXYZ(i,p.getX(i)*f,p.getY(i),p.getZ(i)*f);
+    }
+    g.computeVertexNormals();
+    return g;
+  },m.coffee,x,h/2,z,r,h-1.1,r);
+  for(const [a,b,size,mat] of [[0,.48,1.26,m.basalt],[.48,.76,1.13,m.brass],
+    [.76,.96,1.04,m.coffee],[h-1.32,h-1.17,1.05,m.brass],
+    [h-1.1,h-.85,1.09,m.gold],[h-.89,h-.16,1.23,m.brass],[h-.16,h,1.43,m.gold]]) {
+    kit.drum(mat,x,z,a,b,r*size,r*size,16);
+  }
+  for(let i=0;i<12;i++) {
+    const a=i*TAU/12;
+    kit.box(m.gold,x+1.19*r*sin(a),h-.54,z+1.19*r*cos(a),r*.31,.67,r*.23,a,0,.26);
+  }
+  kit.box(m.sand,x,h+.16,z,3*r,.34,3*r);
+}
+
+// Cut the doorway out of the full thickness of the wall. The front and
+// rear archivolts are separated by a darker vaulted passage.
+function gateway(kit,m,x,r,spring,front,back,halfWidth,top) {
+  const outer=1.16*r, crown=spring+outer*1.45;
+  const depth=front-back;
+  spandrel(kit,m.basalt,x,spring,back,outer,depth);
+  kit.box(m.basalt,x,(crown+top)/2,front-depth/2,outer*2,top-crown,depth);
+  for(const sign of [-1,1]) {
+    kit.box(m.basalt,x+sign*(halfWidth+outer)/2,top/2,front-depth/2,halfWidth-outer,top,depth);
+    kit.box(m.shadow,x+sign*(outer+r)/2,spring/2,front-depth/2,outer-r,spring,depth);
+    for(let j=0;j<4;j++) {
+      const h=spring/4;
+      kit.box(m.coffee,x+sign*(r-.02),h*(j+.5),front-depth/2,.082,h-.09,depth-.19);
+      kit.box(m.reveal,x+sign*(r-.09),h*(j+.5),front-depth/2,.078,h-.49,depth*.52);
+    }
+    kit.box(m.ashlar,x+sign*r*1.146,spring/2,front+.05,.035*r,spring,.28);
+    kit.box(m.reveal,x+sign*r*1.064,spring/2,front+.035,.125*r,spring,.13);
+    const col=r*.09;
+    for(const z of [front-.42,back+1.1]) {
+      const cx=x+sign*(r+col*.17);
+      flutedColumn(kit,m,cx,z,spring-.32,col);
+      kit.box(m.ochre,cx,spring+.43,z,col*3.4,.9,col*3.4);
+      medallion(kit,m,cx,spring+.44,z+col*1.71,min(col,.36));
+    }
+  }
+  band(kit,m.shadow,x,spring,back,r,depth-.13,1,1.16);
+  for(const [z,d] of [[front-2.3,2.53],[back+.06,1.12]]) {
+    band(kit,m.ashlar,x,spring,z,r,d,.978,1.103,0);
+    band(kit,m.coffee,x,spring,z,r,d,.978,1.103,1);
+  }
+  for(let j=1;j<=3;j++) {
+    band(kit,m.coffee,x,spring,back+1.1+(depth-3.44)*j/4,r,.15,.986,1.016);
+  }
+  band(kit,m.light,x,spring,front-.12,r,.53,1.126,1.16);
+  kit.box(m.brass,x,spring+1.60*r,front+.35,r*.135,r*.211,.67,0,PI/4);
+}
+
+// Glazed bays are behind the stone jambs. A separate shaped fanlight
+// closes each head, allowing the arcade to be seen in oblique views.
+function arcade(kit,m,x,bottom,z,width,h,trim=m.sand) {
+  const r=width*.366, spring=bottom+h-1.71*r;
+  const shaftHeight=spring-bottom;
+  kit.panel(m.teal,x,bottom+shaftHeight/2,z,2*r,shaftHeight);
+  kit.add('fanlight',()=>{
+    const points=Array.from({length:25},(_,i)=>lancetPoint(i/12-1));
+    return new THREE.ShapeGeometry(new THREE.Shape(points));
+  },m.teal,x,spring,z,r,r,1);
+  spandrel(kit,trim,x,spring,z-.06,r,.84);
+  band(kit,m.ochre,x,spring,z+.76,r,.21,1,1.12);
+  for(const s of [-1,1]) {
+    kit.box(trim,x+s*(width/2+r)/2,bottom+h/2,z+.38,width/2-r,h,.85);
+    kit.box(m.light,x+s*r,bottom+shaftHeight/2,z+.83,.23,shaftHeight,.34);
+    kit.box(m.ochre,x+s*r,spring,z+.85,.52,.46,.54);
+    kit.box(m.mullion,x+s*r*.34,bottom+(shaftHeight+r)/2,z+.1,.078,shaftHeight+r,.12);
+  }
+  kit.box(trim,x,bottom+h-.13*r,z+.38,2*r,.26*r,.84);
+  for(const t of [.28,.68,1]) kit.box(m.mullion,x,bottom+shaftHeight*t,z+.1,2*r,.095,.14);
+  kit.box(m.light,x,bottom,z+.49,width,.25,1.2);
+}
+
+const DOOR_CENTERS=[-5.24,0,5.24];
+const DOOR_Z=94.89;
+
+// All three revolving doors share a single pair of draw calls. Rotate
+// each assembly around its spindle, leaving the curved screens fixed.
+function revolvingDoors(root,m) {
+  const kit=new Kit('Abraj • revolving bronze doors');
+  for(let i=0;i<4;i++) {
+    const a=i*PI/2;
+    kit.box(m.brass,2.32*sin(a),2.43,2.32*cos(a),.11,4.5,.11,a);
+    kit.panel(m.lobbyGlass,1.17*sin(a),2.43,1.17*cos(a),2.32,4.4,a+PI/2);
+    kit.box(m.brass,1.17*sin(a),1.58,1.17*cos(a),.087,.103,2.32,a);
+  }
+  const rotation=new THREE.Matrix4(), transform=new THREE.Matrix4();
+  const doors=kit.emit(root,DOOR_CENTERS.length);
+  const sets=[...kit.groups.values()];
+  for(const mesh of doors.children) {
+    mesh.layers.set(3);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  }
+  function update(time) {
+    for(let j=0;j<doors.children.length;j++) {
+      const mesh=doors.children[j], matrices=sets[j].matrices;
+      let index=0;
+      for(let i=0;i<DOOR_CENTERS.length;i++) {
+        const x=DOOR_CENTERS[i];
+        rotation.makeRotationY(time*.33+x).setPosition(x,0,DOOR_Z);
+        for(let k=0;k<matrices.length;k++)
+          mesh.setMatrixAt(index++,transform.multiplyMatrices(rotation,matrices[k]));
+      }
+      finishInstances(mesh);
+    }
+  }
+  update(0);
+  return update;
+}
+
+function lobby(kit,m) {
+  const glass=93.9;
+  kit.box(m.shadow,0,15,86.1,19,32,1);
+  for(const h of [5.8,11.1,16.4,21.7,27]) {
+    kit.box(m.coffee,0,h,89.9,18,.64,6.4);
+    kit.box(m.transom,0,h,glass+.02,17,1.05,.12);
+    for(let i=-3;i<=3;i++) {
+      kit.box(m.warm,i*2.32,h-.65,91.1,1.48,.29,.52);
+      kit.panel(m.glow,i*2.32,h-.65,91.49,3.22,2.28);
+      kit.box(m.reveal,i*2.32,h-2.99,87,.46,4.76,.6);
+      kit.box(m.warm,i*2.32,h-2.25,87.36,.14,2.04,.15);
+    }
+  }
+  kit.panel(m.lobbyGlass,0,18.1,glass,17.3,26);
+  for(let i=-4;i<=4;i++) kit.box(m.bronze,i*2.08,18.1,glass+.18,.14,26,.25);
+  for(let i=0;i<10;i++) kit.box(m.mullion,0,6.1+i*2.64,glass+.23,17,.095,.15);
+  for(let i=-2;i<=2;i++) {
+    const x=i*2.08;
+    band(kit,m.brass,x,19.3,glass+.32,1.04,.12,.94,1.06);
+    for(const side of [-1,1]) kit.box(m.brass,x+side*1.04,15.25,glass+.37,.101,8.1,.115);
+  }
+  for(let i=-1;i<=1;i++) band(kit,m.brass,i*2.08,19.3,glass+.34,3.12,.12,.975,1.015);
+  // Three cylindrical bronze vestibules with radial glazed revolving leaves.
+  for(const x of DOOR_CENTERS) {
+    const z=DOOR_Z;
+    for(const h of [.05,4.62]) kit.drum(m.bronze,x,z,h,h+.19,2.49,2.49,32);
+    kit.drum(m.brass,x,z,4.81,4.98,2.53,2.53,32);
+    kit.drum(m.brass,x,z,.18,4.76,.126,.126);
+    for(const a of [0,PI]) {
+      kit.add('curved door screen',()=>new THREE.CylinderGeometry(1,1,1,14,1,true,.76,PI-1.52),
+        m.lobbyGlass,x,2.42,z,2.39,4.51,2.39,a);
+    }
+  }
+  kit.box(m.bronze,0,5.41,95.6,16.34,.77,4.91);
+  kit.box(m.brass,0,5.05,95.65,16.4,.096,4.96);
+  for(const x of DOOR_CENTERS) {
+    kit.drum(m.bronze,x,99.1,7.55,27-abs(x),.044,.044,6);
+    lantern(kit,m,x,6.54,99.1);
+  }
+}
+
+function portal(kit,m) {
+  kit.origin();
+  gateway(kit,m,0,8.4,18.5,104,94,11.8,34);
+  lobby(kit,m);
+  for(const side of [-1,1]) {
+    const x=side*18.4;
+    gateway(kit,m,x,3.55,12.7,102,96,6.6,20);
+    kit.panel(m.transom,x,10,95.95,9,20);
+    for(let j=-1;j<=1;j++) kit.box(m.mullion,x+j*1.88,8,96.12,.12,16,.18);
+    for(let j=1;j<6;j++) kit.box(m.bronze,x,j*2.73,96.12,7.2,.18,.27);
+    kit.box(m.basalt,x,27,98,13.2,14,6);
+    kit.panel(m.teal,x,27,101.06,8.6,12.3);
+    for(const s of [-1,1]) {
+      kit.box(m.ashlar,x+s*4.64,27,101.56,.86,13.6,1.34);
+      kit.box(m.brass,x+s*4.07,27,101.57,.135,12.55,.34);
+      kit.box(m.mullion,x+s*1.41,27,101.23,.098,12.55,.24);
+    }
+    for(let i=-1;i<=1;i++) kit.box(m.mullion,x,27+i*3.15,101.24,8.36,.12,.25);
+    for(const h of [20.38,33.4]) kit.box(m.ashlar,x,h,101.66,13.2,1.23,1.6);
+    kit.box(m.ashlar,side*11.2,23.42,104.17,.4,19.17,.46);
+    for(const dx of [12.1,24.45]) {
+      kit.box(m.ashlar,side*dx,10.05,102.23,.84,20.1,1.14);
+      kit.box(m.ochre,side*dx,10.02,102.86,.31,19.96,.16);
+      kit.box(m.sand,side*dx,19.22,102.37,1.32,1.03,1.54);
+    }
+    kit.box(m.ashlar,side*10.31,14.11,104.18,2.19,.41,.48);
+    medallion(kit,m,side*8.31,31.19,104.24,1.01);
+    medallion(kit,m,side*10.06,13.04,104.28,.79);
+    for(const u of [10.6,23.2]) lantern(kit,m,side*u,8.21,u<12?105.06:103.05);
+  }
+  kit.box(m.light,0,32.98,104.19,22.75,.32,.42);
+  for(const x of [-9.3,-4.66,0,4.66,9.3]) {
+    kit.box(m.ashlar,x,34.39,103.84,4.57,.42,1.14);
+    kit.box(m.reveal,x,34.11,103.8,4.45,.17,1.21);
+  }
+  kit.box(m.basalt,0,54.7,97.71,50,41.4,6.58);
+  for(const x of [-23.96,-12.1,12.1,23.96]) {
+    kit.box(m.basalt,x,54.71,101.63,2.14,41.43,1.36);
+    kit.box(m.ochre,x,54.71,102.36,.21,41.43,.17);
+  }
+  for(const x of [-20.44,-15.81,15.81,20.44]) {
+    kit.panel(m.teal,x,49.44,101.1,3.64,29.2);
+    for(let j=0;j<=9;j++) kit.box(m.mullion,x,35.5+j*3.03,101.24,3.61,.119,.18);
+    kit.box(m.mullion,x,49.44,101.26,.114,28.91,.18);
+    medallion(kit,m,x,65.21,101.29,.85);
+  }
+  for(let i=-2;i<=2;i++) {
+    const x=i*4.37;
+    kit.panel(m.transom,x,39.47,101.14,3.24,9.64);
+    for(let j=0;j<3;j++) kit.box(m.ochre,x,37.68+j*3.31,101.36,3.28,.29,.62);
+    kit.box(m.mullion,x,39.47,101.34,.12,9.64,.16);
+    arcade(kit,m,x,44.26,101.19,4.37,3.05,m.basalt);
+    arcade(kit,m,x,50.85,101.13,4.37,13.18,m.basalt);
+  }
+  for(let i=-4;i<=4;i++) arcade(kit,m,i*5.53,67,101.13,5.53,7.72,m.basalt);
+  for(let i=-2;i<=2;i++) {
+    const x=i*4.37;
+    kit.box(m.brass,x,66.9,102.89,4.32,.21,1.73);
+    for(const side of [-1,1]) {
+      const u=x+side*1.59;
+      kit.drum(m.ashlar,u,102.24,51.06,60.95,.177,.162,8);
+      kit.drum(m.brass,u,102.24,60.64,61.08,.22,.275,8);
+    }
+  }
+  for(let j=-22;j<=22;j++) kit.box(m.brass,j*.495,67.6,103.55,.062,1.26,.06);
+  kit.box(m.brass,0,68.23,103.55,22.05,.12,.11);
+  for(const side of [-1,1]) {
+    for(const x of [12.1,23.96]) {
+      kit.box(m.ashlar,side*x,34.16,102.55,2.52,1.48,1.17);
+      kit.box(m.ashlar,side*x,64.97,102.55,2.42,1.42,1.15);
+      medallion(kit,m,side*x,65.01,103.17,.49);
+    }
+  }
+  for(const y of [34.25,64.2,66.86,75.39]) kit.box(m.basalt,0,y,101.71,50.48,.55,2.6);
+  kit.box(m.brass,0,48.79,102.36,23.12,3.69,1.3);
+  kit.panel(m.plaque,0,48.79,103.03,22.72,3.32);
+}
+
 function podium(kit,m) {
   kit.origin();
   kit.box(m.ochre,0,35,-31,299,84,149);
-  kit.box(m.sand,0,35,67,108,83,58);
-  // Glazed return elevations continue around the service side of the podium.
-  kit.panes(m.glass,0,36,-31,299.5,59,149.6);
+  kit.box(m.sand,0,35,61.8,108,82,47.6);
+  // The cut-out through the central block leaves room for the lobby.
+  for(const sign of [-1,1]) kit.box(m.sand,sign*39.5,35,90,29,82,11);
+  kit.box(m.basalt,0,54.6,90,50,41.4,9);
+  kit.box(m.ashlar,0,75.78,94,50.4,1.08,18.1);
+  kit.box(m.teal,0,36,-31,299.5,59,149.6);
   for(const side of [-1,1]) {
     for(let i=-7;i<=7;i++) kit.box(m.sand,side*150,36,-31+i*10,2,62,2.46);
     for(let i=-14;i<=14;i++) kit.box(m.sand,i*10,36,side*74.9-31,2.46,62,2);
   }
   for(const y of [6,22,51,66,75]) kit.box(m.light,0,y,-31,303,1.53,153);
-  function frontage(width,front,count) {
+  function frontage(center,width,count) {
     const pitch=width/count;
-    kit.box(m.sand,0,37,front-.8,width,78,1.6);
+    kit.box(m.ochre,center,37,-1.13,width,78,1.68);
     for(let i=0;i<count;i++) {
-      const x=-width/2+(i+.5)*pitch;
-      arch(kit,m,x,.56,front+.01,pitch*.81,18.1);
-      kit.panes(m.glass,x,35.7,front+.2,pitch*.61,27.5,1);
-      arch(kit,m,x,50.8,front+.08,pitch*.78,12.81);
-      for(const side of [-1,1]) arch(kit,m,x+side*pitch*.211,65,front+.1,pitch*.359,7.36);
-      for(const side of [-1,1])
-        kit.box(m.light,x+side*pitch*.334,35.66,front+.65,.41,28.6,.87);
-      kit.box(m.granite,x,1.18,front+.18,pitch,2.36,.66);
-      kit.box(m.ochre,x,42.38,front+.35,pitch*.77,.95,1.04);
+      const x=center-width/2+(i+.5)*pitch;
+      arcade(kit,m,x,.54,0,pitch,18.56,m.basalt);
+      kit.box(m.ashlar,x,34.88,-.14,pitch,28.77,.36);
+      kit.box(m.sand,x,34.88,.23,.54,28.78,.92);
+      for(const side of [-1,1]) {
+        const u=x+side*pitch*.241;
+        kit.box(m.ashlar,x+side*pitch*.451,34.88,.48,pitch*.099,29,1.48);
+        for(let j=0;j<7;j++) {
+          const y=22.48+j*4.06;
+          kit.panel(j%3===1?m.transom:m.teal,u,y,.11,pitch*.345,3.81);
+          kit.box(m.mullion,u,y,.155,.073,3.74,.132);
+          kit.box(m.mullion,u,y+.77,.17,pitch*.344,.076,.1);
+          kit.box(m.ochre,u,y-1.79,.36,pitch*.396,.62,.74);
+          kit.box(m.light,u,y-1.47,.43,pitch*.399,.13,.87);
+        }
+        arcade(kit,m,u,50.44,0,pitch*.482,12.71);
+        arcade(kit,m,u,64.78,0,pitch*.482,8.17);
+      }
+      for(const s of [-1,1]) {
+        kit.box(m.light,x+s*pitch*.459,56.61,.91,.49,12.75,1.32);
+        kit.box(m.ochre,x+s*pitch*.459,62.37,1.21,.92,1.09,1.33);
+      }
+      lantern(kit,m,x+pitch*.45,7.46,1.81);
     }
-    for(const y of [19.15,20.33,49.98,64.1,73.35,75.44]) {
-      kit.box(m.light,0,y,front+.19,width+.66,.79,2.16);
-      kit.box(m.bronze,0,y-.54,front+.22,width+.76,.16,2.24);
+    for(const y of [19.46,20.34,49.72,63.73,73.46,75.59]) {
+      kit.box(m.ashlar,center,y,.48,width+.09,.81,2.5);
+      kit.box(m.reveal,center,y-.5,.42,width+.16,.19,2.37);
+      kit.box(m.light,center,y+.37,.61,width+.24,.17,2.63);
     }
+    kit.box(m.sand,center,74.56,0,width,1.58,2);
   }
-  frontage(108,PODIUM_FRONT,10);
-  // The side elevations follow the two splayed arms of the concave forecourt.
+  kit.origin(0,0,PODIUM_FRONT);
+  for(const sign of [-1,1]) frontage(sign*39.5,29,3);
   for(const sign of [-1,1]) {
-    const yaw=-sign*.32;
-    kit.origin(sign*101,0,111.48,yaw);
-    kit.box(m.sand,0,35,-57.5,100,82,115);
-    frontage(100,0,9);
-    kit.origin(sign*101,0,111.48,yaw);
+    kit.origin(sign*101,0,111.48,-sign*.32);
+    kit.box(m.sand,0,35,-57.69,100,82,114.9);
+    frontage(0,100,10);
     for(const side of [-1,1]) {
-      kit.panes(m.glass,side*50,41,-56.5,.43,57,102);
+      kit.box(m.teal,side*50,41,-56.5,.43,57,102);
       for(let j=0;j<10;j++) kit.box(m.sand,side*50,42,-5.8-11*j,1.08,59,1.8);
+      for(let j=0;j<14;j++) kit.box(m.ochre,side*50,14+j*4,-56.5,1.14,.68,102);
     }
   }
   kit.origin();
-  const z=PODIUM_FRONT+3;
-  kit.box(m.granite,0,37.8,z,49,75.6,5.5);
-  for(const x of [-22,-11.4,11.4,22]) {
-    kit.box(m.ochre,x,37.95,z+2.87,.69,75.9,.6);
-    kit.box(m.light,x,37.84,z+3.24,.26,75.68,.29);
-  }
-  for(const sign of [-1,1]) {
-    const x=sign*16.74;
-    arch(kit,m,x,.44,z+2.77,9.2,18.24,m.ochre);
-    kit.panes(m.glass,x,40.45,z+2.88,7.5,39.6,.89);
-    for(const h of [21.12,36.07,60.21]) kit.box(m.light,x,h,z+3.43,9,.68,1.06);
-    arch(kit,m,x,62.12,z+2.82,7.29,9.73);
-  }
-  kit.panes(m.glass,0,44,z+2.93,20.4,18,.82);
-  for(let i=-2;i<=2;i++) {
-    arch(kit,m,i*4.13,51.7,z+2.81,4.07,10.86);
-    arch(kit,m,i*4.13,63.54,z+2.81,4.07,8.84);
-  }
-  for(const y of [32.1,33.17,46.2,61.78,72.82]) {
-    kit.box(m.ochre,0,y,z+3.58,21.32,.45,1.46);
-    kit.box(m.light,0,y+.29,z+3.61,21.41,.16,1.48);
-  }
-  kit.box(m.jewel,0,48.01,z+3.63,20.6,2.83,1);
-  kit.box(m.gold,0,49.54,z+3.67,21.15,.27,1.28);
-  arch(kit,m,0,0,z+2.94,19.84,30.67,m.bronze);
-  for(let i=-3;i<=3;i++) {
-    kit.box(m.light,i*2,20.4,z+3.84,.09,12-abs(i)*1.28,.1);
-  }
-  kit.box(m.dark,0,6.9,z+3.92,16.18,13.8,.67);
-  for(let i=-2;i<=2;i++) {
-    kit.box(m.archGlass,i*3.09,5.32,z+4.41,2.9,10.64,.25);
-    kit.box(m.bronze,i*3.09,2.55,z+4.63,3.05,5.1,.23);
-    for(const side of [-1,1]) {
-      kit.box(m.dark,i*3.09+side*.711,2.59,z+4.81,1.32,4.62,.13);
-      kit.box(m.gold,i*3.09+side*.19,2.25,z+4.94,.048,1.33,.069);
+}
+
+// One instanced strip per storey. Full-height glass behind the mullions
+// avoids thousands of individually drawn window panes.
+function towerFloors(kit,m,w,d,low,high,bays,royal=false) {
+  const height=high-low;
+  const count=Math.round(height/4.12), pitch=height/count;
+  const tower=kit.basis.clone();
+  kit.box(m.transom,0,low+height/2,0,w-.92,height,d-.92);
+  for(let face=0;face<4;face++) {
+    kit.basis.copy(tower).multiply(new THREE.Matrix4().makeRotationY(face*PI/2));
+    const span=face%2?d:w, z=(face%2?w:d)/2;
+    const step=span/bays;
+    for(let j=0;j<bays;j++) {
+      const x=(j+.5)*step-span/2;
+      const inset=j%3===1?.35:0;
+      const mat=(j+face)%4===0?m.transom:m.teal;
+      kit.box(mat,x,low+height/2,z-.2-inset*.45,step,height,.31);
+      for(let k=-1;k<=1;k++) {
+        kit.box(m.mullion,x+step*k*.217,low+height/2,z+.04,.106,height,.24);
+      }
+      if(royal || j===0 || j===bays-1) {
+        const levels=royal?[.19,.47,.76]:[.33,.69];
+        for(const t of levels) {
+          const y=low+Math.round(t*count)*pitch;
+          if(royal && j%2===0) continue;
+          for(let tier=0;tier<3;tier++) {
+            const level=y+tier*pitch;
+            const reach=1.96-tier*.29;
+            kit.box(m.sand,x,level,z+reach/2,step-.27,.46,reach+.32);
+            kit.box(m.bronze,x,level-.28,z+reach,step-.3,.14,.37);
+            kit.box(m.teal,x,level+.73,z+reach,step-.49,1.06,.13);
+            kit.box(m.light,x,level+1.29,z+reach,step-.41,.13,.21);
+            for(const s of [-1,1])
+              kit.box(m.ochre,x+s*(step/2-.51),level-.67,z+.69,.48,1.66,1.01,0,0,.47);
+          }
+        }
+      }
     }
-    kit.box(m.gold,i*3.09,7.84,z+4.6,.095,5.48,.2);
+    for(let j=0;j<=bays;j++) {
+      const x=j*step-span/2, edge=j===0||j===bays;
+      const width=edge?2.84:(j%3===0?1.95:1.18);
+      kit.box(m.ashlar,x,low+height/2,z+.29,width,height,edge?3.49:2.42);
+      kit.box(m.light,x,low+height/2,z+(edge?2.1:1.57),width*.61,height,.21);
+      if(royal) kit.box(m.ochre,x,low+height/2,z+(edge?2.23:1.71),width*.24,height,.18);
+    }
+    for(let j=0;j<count;j++) {
+      const y=low+(j+.09)*pitch;
+      kit.box(j%5===0?m.ashlar:m.ochre,0,y,z+.11,span,royal?.47:.75,.84);
+      kit.box(m.mullion,0,y+pitch*.63,z+.05,span,.097,.26);
+    }
+    if(!royal) {
+      for(let j=0;j<bays;j++) arcade(kit,m,(j+.5)*step-span/2,high-12,z+.34,step,10.8);
+    }
   }
-  for(const x of [-9.32,9.32]){
-    kit.box(m.granite,x,6.62,z+5.65,1.54,13.24,4.66);
-    kit.box(m.gold,x,6.68,z+8.02,.38,12.44,.12);
-    for(const y of [.68,1.34,11.93,12.8]) kit.box(m.ochre,x,y,z+5.65,1.95,.53,5.01);
-  }
-  kit.box(m.bronze,0,13.91,z+6.28,20.17,1.18,6.6);
-  kit.box(m.gold,0,14.38,z+6.35,20.35,.15,6.75);
-  for(const x of [-7,0,7]) {
-    kit.drum(m.bronze,x,z+7.22,9.31,13.67,.087,.087);
-    kit.ball(m.warm,x,9.3,z+7.22,.67);
+  kit.basis.copy(tower);
+  const ledges=royal?[0,.395,.8,1]:[0,.27,.61,.89,1];
+  for(const t of ledges) {
+    const y=low+Math.round(t*count)*pitch;
+    kit.box(m.ochre,0,y-.96,0,w+3.98,1.88,d+3.98);
+    kit.box(m.light,0,y+.14,0,w+4.47,.4,d+4.47);
+    kit.box(m.bronze,0,y-2.04,0,w+3.93,.29,d+3.93);
   }
 }
 
@@ -462,7 +893,7 @@ function hotels(kit,m) {
       [91,66,-.32,46,58,250], [121,-15,0,49,54,218], [67,-70,.18,48,51,280]
     ]) {
       kit.origin(side*x,0,z,side*yaw);
-      shaft(kit,m,w,d,75,h-8.6,6,m.sand);
+      towerFloors(kit,m,w,d,75,h-8.6,6);
       canopyRoof(kit,m,w,d,h);
     }
   }
@@ -495,9 +926,27 @@ function crescent() {
   return geometry;
 }
 
+// A stepped limestone bracket with a concave carved underside. The
+// section is extruded across the bay and repeated around all four faces.
+function clockCorbel() {
+  const outline=new THREE.Shape();
+  outline.moveTo(0,0);
+  outline.lineTo(1.2,0);
+  outline.lineTo(1.2,2.5);
+  outline.bezierCurveTo(1.2,7,2.7,10.2,4.2,10.2);
+  outline.lineTo(4.2,11.9);
+  outline.lineTo(4.96,11.9);
+  outline.lineTo(4.96,13.6);
+  outline.lineTo(0,13.6);
+  outline.closePath();
+  const bracket=new THREE.ExtrudeGeometry(outline,{depth:2.1,bevelThickness:.11,
+    bevelSize:.09,bevelSegments:1,curveSegments:8});
+  return bracket.translate(0,0,-1.05).rotateY(-PI/2);
+}
+
 function clockTower(kit,m) {
   kit.origin();
-  shaft(kit,m,72,71,75,362,9,m.sand);
+  towerFloors(kit,m,72,71,75,362,9,true);
   kit.box(m.granite,0,379,0,72.8,36,72.8);
   kit.box(m.bronze,0,402,0,80,14,80);
   kit.box(m.jewel,0,403.5,0,80.49,7.59,80.49);
@@ -522,10 +971,25 @@ function clockTower(kit,m) {
     kit.origin(0,0,0,side*PI/2);
     for(let i=-4;i<=4;i++) {
       const x=i*7.93;
-      arch(kit,m,x,364,36.41,6.33,28.66,m.ochre);
-      kit.box(m.gold,x,393.15,37.32,1.12,2.93,2.01);
-      kit.box(m.sand,x,390.29,37.03,2.11,7.76,4.05,0,0,.29);
+      arcade(kit,m,x,364,36.48,7.93,28.66,m.ochre);
       kit.box(m.warm,x,397.29,40.09,4.6,.4,.4);
+      kit.box(m.brass,x,403.55,40.31,3.72,3.72,.25,0,PI/4);
+      medallion(kit,m,x,403.55,40.54,1.87);
+      if(i===4) continue;
+      const pier=x+3.965;
+      kit.add('carved clock brackets',clockCorbel,m.ashlar,pier,380.16,36.27);
+      kit.box(m.brass,pier,382.18,37.69,.51,4.2,.45);
+      kit.box(m.ochre,pier,393.6,38.44,3.46,1.26,5.94);
+      medallion(kit,m,pier,391.45,40.67,.79);
+    }
+    for(let i=-16;i<=16;i++)
+      kit.box(m.light,i*2.38,409.55,40.04,1.27,1.86,1.26);
+    for(const sign of [-1,1]) {
+      const x=sign*28.57;
+      kit.box(m.brass,x,447,32.57,2.44,58,.28);
+      kit.box(m.coffee,x,447,32.81,1.54,57,.27);
+      for(let j=0;j<10;j++) kit.box(m.gold,x,420.4+5.9*j,33.02,1.29,1.29,.26,0,PI/4);
+      medallion(kit,m,x,477,32.95,1.55);
     }
     kit.box(m.gold,0,CLOCK_CENTER,29.7,50.42,50.42,1.46);
     kit.box(m.ochre,0,CLOCK_CENTER,30.5,48.89,48.89,.81);
@@ -535,6 +999,7 @@ function clockTower(kit,m) {
       const a=x*20.42;
       kit.box(m.gold,a,CLOCK_CENTER+19.8,31.15,3.44,3.44,.39,0,PI/4);
       kit.box(m.gold,a,CLOCK_CENTER-19.8,31.15,3.44,3.44,.39,0,PI/4);
+      for(const sign of [-1,1]) medallion(kit,m,a,CLOCK_CENTER+sign*19.8,31.46,1.55);
     }
     kit.add('clock surround',()=>new THREE.TorusGeometry(22.72,1,10,96),m.gold,0,CLOCK_CENTER,31.14);
     kit.add('clock dial',()=>new THREE.CircleGeometry(22.15,112),m.clock,0,CLOCK_CENTER,31.48);
@@ -552,8 +1017,8 @@ function clockTower(kit,m) {
   kit.drum(m.ochre,0,0,474,491,29,23,16);
   kit.drum(m.blue,0,0,491,503,23.4,15.6,16);
   kit.drum(m.gold,0,0,502,505,16.12,16.12);
-  kit.drum(m.blue,0,0,505,517,13,16.22);
-  kit.drum(m.blue,0,0,517,531,16.22,10.73);
+  kit.drum(m.sapphire,0,0,505,517,13,16.22,12);
+  kit.drum(m.sapphire,0,0,517,531,16.22,10.73,12);
   kit.drum(m.gold,0,0,530,533,11.39,10.68);
   kit.drum(m.blue,0,0,532,570,6.7,4.13,12);
   for(let i=0;i<12;i++) {
@@ -563,6 +1028,10 @@ function clockTower(kit,m) {
       kit.rod(m.gold,v(13.72,504),v(16.88,517,sign*PI/12),.75);
       kit.rod(m.gold,v(16.88,517,sign*PI/12),v(10.7,531),.76);
     }
+    kit.rod(m.gold,v(13.72,504),v(16.91,517),.49);
+    kit.rod(m.gold,v(16.91,517),v(10.7,531),.49);
+    kit.ball(m.gold,16.92*sin(a),517,16.92*cos(a),.92);
+    kit.box(m.jewel,16.38*sin(a),517,16.38*cos(a),3.74,3.74,.48,a,PI/4);
     kit.rod(m.gold,v(10,532),v(5.67,569),1.12);
     kit.rod(m.gold,v(6.71,571),v(3.06,579),1.59);
   }
@@ -674,8 +1143,7 @@ function jabalOmar(m,west,elevation,piazza) {
   return district;
 }
 
-// Bake the long shadows into one transparent decal. This leaves the live
-// directional shadow map concentrated on the moving cloth at the Kaaba.
+// Bake daylight shadows into a single decal, independent of the cached sun map.
 function pavementShade(root,poles,sun) {
   const c=cos(root.rotation.y),s=sin(root.rotation.y);
   const dx=-(c*sun.x-s*sun.z)/sun.y,dz=-(s*sun.x+c*sun.z)/sun.y;
@@ -702,7 +1170,7 @@ function pavementShade(root,poles,sun) {
       }
     }
     for(let x=-94;x<94;x+=.25) {
-      const front=abs(x)<25?102:97+max(0,abs(x)-53)*Math.tan(.32);
+      const front=abs(x)<8.4?94:abs(x)<12?104:abs(x)<25?102:97+max(0,abs(x)-53)*Math.tan(.32);
       const shade=ctx.createLinearGradient(0,front-1,0,front+8);
       shade.addColorStop(0,'#131313');
       shade.addColorStop(1,'rgba(25,23,24,0)');
@@ -1042,7 +1510,14 @@ function plazaCollision(abraj,poles) {
     let localX=x;
     const y=position.y-abraj.position.y;
     if(!flying || y<77) {
-      const front=abs(x)<=25?PODIUM_FRONT+(abs(x)<10.5?11.16:5.9):PODIUM_FRONT+max(0,abs(x)-53)*Math.tan(.32)+1.3;
+      const u=abs(x);
+      const insideArch=u<7.35 && y<17;
+      if(insideArch && z<104.9) {
+        // Keep the side walls solid when walking across the deep threshold.
+        localX=THREE.MathUtils.clamp(x,-7.35+radius,7.35-radius);
+      }
+      const front=insideArch?97.55:u<12?104.9:u<=25?102.95:
+        PODIUM_FRONT+max(0,u-53)*Math.tan(.32)+1.97;
       z=max(z,front+radius);
     }
     if(!flying || y<14.7) {
@@ -1070,11 +1545,20 @@ export function buildSkyline(scene,exterior,sun=new THREE.Vector3(-.73,.94,-.96)
   abraj.position.set(center.x,exterior.elevation,center.y);
   abraj.rotation.y=south.yaw+PI;
   const kit=new Kit('Royal Clock Tower and six hotel wings');
-  podium(kit,m);
-  hotels(kit,m);
-  clockTower(kit,m);
+  const towerMaterials=abrajFinishes(m);
+  podium(kit,towerMaterials);
+  hotels(kit,towerMaterials);
+  clockTower(kit,towerMaterials);
+  const entrance=new Kit('Abraj • granite entrance');
+  portal(entrance,towerMaterials);
+  entrance.emit(abraj).traverse(node=>node.layers.set(3));
   kit.emit(abraj);
-  const update=clockHands(abraj);
+  const hands=clockHands(abraj);
+  const doors=revolvingDoors(abraj,towerMaterials);
+  function update() {
+    hands();
+    doors(performance.now()*.001);
+  }
   const poles=plaza(abraj,m,sun,south.center.length());
   const omar=jabalOmar(m,west,exterior.elevation,exterior.piazza);
   const valley=new THREE.Group();
@@ -1088,5 +1572,19 @@ export function buildSkyline(scene,exterior,sun=new THREE.Vector3(-.73,.94,-.96)
   const buildings=city(valley,m,terrain,landmarks,sun,outline);
   valley.traverse(node=>node.layers.set(2));
   scene.add(abraj,omar,valley);
-  return {abraj,omar,valley,buildings,update,constrain:plazaCollision(abraj,poles)};
+  function towerView(name,camera,eyeHeight) {
+    const point=(x,y,z)=>abraj.localToWorld(new THREE.Vector3(x,y,z));
+    if(name==='portal') {
+      camera.position.copy(point(0,eyeHeight,158));
+      camera.lookAt(point(0,22,101));
+    } else if(name==='tower') {
+      camera.position.copy(point(165,230,638));
+      camera.lookAt(point(0,286,0));
+    } else if(name==='clock') {
+      camera.position.copy(point(74,231,188));
+      camera.lookAt(point(0,468,0));
+    } else return;
+    return {flying:name!=='portal'};
+  }
+  return {abraj,omar,valley,buildings,update,towerView,constrain:plazaCollision(abraj,poles)};
 }

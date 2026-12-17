@@ -15,7 +15,7 @@ const GALLERY_JUMP_SPEED = 5.85;
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const movement = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight', 'Space', 'KeyQ']);
 
-export function createControls(camera, canvas, world, kaaba, riwaq, exterior) {
+export function createControls(camera, canvas, world, kaaba, riwaq, exterior, masa) {
   const viewer = document.querySelector('#viewer');
   const start = document.querySelector('#start');
   const status = document.querySelector('#status');
@@ -49,9 +49,11 @@ export function createControls(camera, canvas, world, kaaba, riwaq, exterior) {
   let supportHeight = 0, onGallery = false;
   const velocity = new THREE.Vector3(), wish = new THREE.Vector3();
   const forward = new THREE.Vector3(), right = new THREE.Vector3();
-  const galleryFloors = [...(riwaq?.walkableFloors ?? []), ...(exterior?.roofFloors ?? [])];
+  const galleryFloors = [...(riwaq?.walkableFloors ?? []), ...(exterior?.roofFloors ?? []),
+    ...(masa?.walkableFloors ?? [])];
   const walkableFloors = [...world.walkableFloors, ...(exterior?.walkableFloors ?? []), ...galleryFloors];
   const floorRay = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0));
+  floorRay.layers.enable(5); // Mas’a floors are omitted from the Mataf mirror.
   const floorHits = [];
   const normalMatrix = new THREE.Matrix3(), surfaceNormal = new THREE.Vector3();
   for (const mesh of walkableFloors) mesh.updateWorldMatrix(true, false);
@@ -155,7 +157,13 @@ export function createControls(camera, canvas, world, kaaba, riwaq, exterior) {
   pointer.addEventListener('unlock', () => setActive(false));
   listen(document, 'pointerlockerror', () => setActive(true, true));
   listen(start, 'click', enter);
-  listen(canvas, 'click', () => { if (!active || overview) enter(); });
+  listen(canvas, 'click', event => {
+    if (event.pointerType === 'touch' && viewer.hasAttribute('data-clean')) {
+      toggleHUD();
+      return;
+    }
+    if (!active || overview) enter();
+  });
   listen(canvas, 'pointerdown', e => {
     if (!dragMode || overview) return;
     dragId = e.pointerId;
@@ -169,8 +177,86 @@ export function createControls(camera, canvas, world, kaaba, riwaq, exterior) {
   });
   listen(window, 'blur', clearInput);
   listen(window, 'keyup', e => pressed.delete(e.code));
+  const gate = exterior.gates.find(g => g.name === 'King Abdulaziz');
+  const north = new THREE.Vector3(Math.sin(PLAN.north), 0, -Math.cos(PLAN.north));
+  const local = (x, y, z) => kaaba.volume.localToWorld(new THREE.Vector3(x, y, z));
+  const point = (p, y) => new THREE.Vector3(p.x, y, p.y);
+  // Work in the same radial frame as the second-floor slabs. The fourth
+  // bay after the north gate has an unobstructed sightline through the rail.
+  const balcony = riwaq.roofEdge[4].clone().lerp(riwaq.roofEdge[5], .5).multiplyScalar(1.032 / 1.275);
+  const stops = {
+    mataf: [local(10.5, EYE_HEIGHT, -24), local(2.38, 5.9, -5.09)],
+    hijr: [local(-18, EYE_HEIGHT, -24), local(-7, 4.4, -11.1)],
+    riwaq: [point(balcony, 12 + EYE_HEIGHT), new THREE.Vector3(0, 8.9, 0)],
+    hall: [north.clone().multiplyScalar(202).setY(exterior.elevation + EYE_HEIGHT),
+           north.clone().multiplyScalar(210).setY(exterior.elevation + 7.6)],
+    gate: [point(gate.at(0, 59), exterior.elevation + EYE_HEIGHT), point(gate.center, 21)]
+  };
+  const destinations = {4:['mataf'], 5:['hijr'], 6:['riwaq'], 7:['hall'], 8:['safa','green'], 9:['gate','portal']};
+  const places = document.querySelectorAll('[data-place]');
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  let current = '', transition;
+  function arrive(name) {
+    clearInput();
+    overview = flying = onGallery = false;
+    verticalSpeed = 0;
+    if (Object.hasOwn(stops, name)) {
+      const [position, target] = stops[name];
+      camera.position.copy(position);
+      camera.lookAt(target);
+    } else if (masa.stops.includes(name)) {
+      masa.visit(camera, name, EYE_HEIGHT);
+    } else {
+      flying = exterior.towerView(name, camera, EYE_HEIGHT).flying;
+    }
+    grounded = false;
+    if (!flying) startWalking();
+    refresh();
+  }
+  function visit(name, animate = true) {
+    if (!Object.hasOwn(stops, name) && !masa.stops.includes(name) &&
+        !['portal','tower','clock'].includes(name)) return;
+    current = name;
+    for (const button of places) {
+      const options = destinations[button.dataset.place];
+      button.setAttribute('aria-pressed', options.includes(name));
+      if (options.length > 1) {
+        const index = options.indexOf(name);
+        button.querySelector('span').textContent = button.dataset.labels.split('|')[index + 1];
+      }
+    }
+    if (transition) { transition.onfinish = null; transition.cancel(); }
+    // Fade through black so the eye never travels through walls or decks.
+    if (!animate || reduceMotion.matches) { arrive(name); return; }
+    transition = canvas.animate([{opacity:1},{opacity:0}], {duration:145, easing:'ease-in', fill:'forwards'});
+    transition.onfinish = () => {
+      transition.cancel();
+      arrive(name);
+      transition = canvas.animate([{opacity:0},{opacity:1}], {duration:275, easing:'ease-out'});
+    };
+  }
+  function preset(number) {
+    const [first, second] = destinations[number];
+    visit(second && current === first ? second : first);
+  }
+  for (const button of places) listen(button, 'click', () => preset(button.dataset.place));
+  function toggleHUD() {
+    marker.visible = !viewer.toggleAttribute('data-clean');
+  }
+  listen(document.getElementById('hide-hud'), 'click', toggleHUD);
+  visit(location.hash.slice(1), false);
+  listen(window, 'hashchange', () => visit(location.hash.slice(1)));
   listen(window, 'keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!e.repeat && /^(Digit|Numpad)[4-9]$/.test(e.code)) {
+      preset(e.code.at(-1));
+      return;
+    }
+    if (e.code === 'KeyH' && !e.repeat) { toggleHUD(); return; }
+    if (masa && e.code === 'KeyM' && !e.repeat) {
+      visit(masa.stops[(masa.stops.indexOf(current) + 1) % masa.stops.length]);
+      return;
+    }
     if (e.code === 'KeyC' && !e.repeat) {
       setOverview(!overview);
       return;
@@ -254,8 +340,12 @@ export function createControls(camera, canvas, world, kaaba, riwaq, exterior) {
   }
 
   let lastAngle;
+  const lastPosition = new THREE.Vector3(NaN, NaN, NaN);
   function update(dt) {
-    if (active && !overview) {
+    // Static decks need no new ray hits when only yaw or pitch changes.
+    const resting = grounded && !jump && !pressed.size && !velocity.lengthSq() &&
+      camera.position.y === supportHeight + EYE_HEIGHT && lastPosition.equals(camera.position);
+    if (active && !overview && !resting) {
       // Substep even at low frame rates to avoid skipping narrow stair treads.
       const count = Math.max(1, Math.ceil(dt * 120));
       for (let i = 0; i < count; i++) integrate(dt / count);
@@ -268,7 +358,10 @@ export function createControls(camera, canvas, world, kaaba, riwaq, exterior) {
       lastAngle = angle;
     }
     for (let i = 0; i < 3; i++) {
-      const value = p.getComponent(i).toFixed(2);
+      const coordinate = p.getComponent(i);
+      if (lastPosition.getComponent(i) === coordinate) continue;
+      lastPosition.setComponent(i, coordinate);
+      const value = coordinate.toFixed(2);
       if (readouts[i].value !== value) readouts[i].value = value;
     }
   }
@@ -278,6 +371,7 @@ export function createControls(camera, canvas, world, kaaba, riwaq, exterior) {
     planCamera, resize, update,
     get view() { return overview ? planCamera : camera; },
     dispose() {
+      transition?.cancel();
       events.abort();
       if (pointer.isLocked) pointer.unlock();
       pointer.dispose();

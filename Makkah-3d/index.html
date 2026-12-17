@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#18222b">
-  <title>Masjid al-Haram · Mataf Walkthrough</title>
+  <title>Masjid al-Haram · 3D Walkthrough</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./css/style.css">
   <script type="importmap">
     {
       "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+        "three": "./vendor/three/build/three.module.js",
+        "three/addons/": "./vendor/three/examples/jsm/"
       }
     }
   </script>
@@ -27,28 +27,61 @@
           <path d="M-13-13 0-8 13-13 8 0 13 13 0 8-13 13-8 0Z"/>
           <rect x="-3" y="-3" width="6" height="6" transform="rotate(45)" fill="currentColor"/>
         </svg>
-        <div><h1>Masjid al-Haram</h1><p>Mataf <span>·</span> Stage 03</p></div>
+        <div><h1>Masjid al-Haram</h1><p>Makkah <span>·</span> 3D Walkthrough</p></div>
       </header>
-      <div class="telemetry">
-        <div class="row">
-          <h2>Position <small>(m)</small></h2>
-          <span id="mode">Walk</span>
+      <details id="help">
+        <summary aria-label="Walking controls" title="Walking controls">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.3M10 9h.3M14 9h.3M18 9h.3M6 12h.3M10 12h.3M14 12h.3M18 12h.3M9 15h6"/></svg>
+        </summary>
+        <div class="telemetry">
+          <div class="row">
+            <h2>Position <small>(m)</small></h2>
+            <span id="mode">Walk</span>
+          </div>
+          <div id="position">
+            <span>X <output id="x">—</output></span>
+            <span>Y <output id="y">—</output></span>
+            <span>Z <output id="z">—</output></span>
+          </div>
         </div>
-        <div id="position">
-          <span>X <output id="x">—</output></span>
-          <span>Y <output id="y">—</output></span>
-          <span>Z <output id="z">—</output></span>
+        <div class="guide">
+          <div><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>Walk</div>
+          <div><span><kbd>Shift</kbd></span>Sprint</div>
+          <div><span><kbd>Space</kbd></span>Jump / Ascend</div>
+          <div id="descend" hidden><span><kbd>Q</kbd></span>Descend</div>
+          <div><span><kbd>F</kbd></span>Walk / Fly</div>
+          <div><span><kbd>C</kbd></span>Bird’s-eye view</div>
+          <div><span><kbd>M</kbd></span>Mas’a views</div>
+          <div><span><kbd>Esc</kbd></span>Pause</div>
+          <div><span><kbd>H</kbd></span>Show / hide HUD</div>
         </div>
-      </div>
-      <div class="guide">
-        <div><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>Walk</div>
-        <div><span><kbd>Shift</kbd></span>Sprint</div>
-        <div><span><kbd>Space</kbd></span>Jump / Ascend</div>
-        <div id="descend" hidden><span><kbd>Q</kbd></span>Descend</div>
-        <div><span><kbd>F</kbd></span>Walk / Fly</div>
-        <div><span><kbd>C</kbd></span>Bird’s-eye view</div>
-      </div>
+      </details>
     </section>
+    <div class="lighting dock" role="group" aria-label="Lighting">
+      <button data-light="1" aria-pressed="true" title="Makkah Day (1)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>
+        Day<kbd>1</kbd>
+      </button>
+      <button data-light="2" aria-pressed="false" title="Golden Hour Sunset (2)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15a6 6 0 0112 0M2 15h20M5 19h14M9 22h6M12 2v4M3 6l2 2m16-2-2 2"/></svg>
+        Sunset<kbd>2</kbd>
+      </button>
+      <button data-light="3" aria-pressed="false" title="Makkah Night (3)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15A9.5 9.5 0 119 3a9.2 9.2 0 0012 12ZM17 3v6m-3-3h6"/></svg>
+        Night<kbd>3</kbd>
+      </button>
+    </div>
+    <nav class="places dock" aria-label="Quick travel">
+      <button data-place="4" title="Mataf Courtyard · Bab al-Kaaba"><kbd>4</kbd>Mataf</button>
+      <button data-place="5" title="Hijr Ismail and Maqam Ibrahim"><kbd>5</kbd>Hijr &amp; Maqam</button>
+      <button data-place="6" title="Inner Riwaq · Second floor"><kbd>6</kbd>Riwaq</button>
+      <button data-place="7" title="Expansion prayer hall · Ring chandelier"><kbd>7</kbd>Prayer hall</button>
+      <button data-place="8" data-labels="Mas’a|Safa|Green lights" title="Switch between Mount Safa and the green lights"><kbd>8</kbd><span>Mas’a</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h12l-3-3m3 9H2l3 3"/></svg></button>
+      <button data-place="9" data-labels="Piazza|Gate|Portal" title="Switch between King Abdulaziz Gate and the Abraj portal"><kbd>9</kbd><span>Piazza</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h12l-3-3m3 9H2l3 3"/></svg></button>
+    </nav>
+    <button class="dock" id="hide-hud" title="Hide controls for a screenshot · Press H to restore" aria-label="Hide controls, press H to restore">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3.5"/></svg><kbd>H</kbd>
+    </button>
     <div class="compass" aria-label="Compass">
       <svg viewBox="-46 -46 92 92" aria-hidden="true">
         <circle r="39" opacity=".48"/>
@@ -86,7 +119,7 @@
       status.hidden = false;
       status.textContent = location.protocol === 'file:'
         ? 'Serve this folder over HTTP to load the JavaScript modules.'
-        : 'Could not start the scene. Check WebGL 2 support and access to cdn.jsdelivr.net, then reload.';
+        : 'Could not start the scene. Check WebGL 2 support, then reload.';
     });
   </script>
 </body>

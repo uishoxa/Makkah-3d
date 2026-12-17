@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { finishInstances } from './instances.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PLAN } from './world.js';
 
@@ -280,7 +281,7 @@ class Template {
       const mesh = new THREE.InstancedMesh(geometry,material,this.transforms.length);
       mesh.name = this.name;
       this.transforms.forEach((matrix,i) => mesh.setMatrixAt(i,matrix));
-      mesh.computeBoundingSphere();
+      finishInstances(mesh,true);
       root.add(mesh);
       for (const part of parts) part.dispose();
     }
@@ -602,7 +603,7 @@ function colliderIndex() {
 }
 
 // These static shadows are projected onto the level Mataf apron once. This
-// preserves the high-resolution dynamic shadow map for the central precinct.
+// reserves the high-resolution daylight shadow map for the central precinct.
 function shadeApron(root, bays, sun) {
   const extent=184;
   const project = new THREE.Vector2(-sun.x/sun.y,-sun.z/sun.y);
@@ -992,47 +993,6 @@ function chandelier(m, detailed) {
   return light;
 }
 
-// Group nearby instances into eight LOD sectors. Detailed trim and small
-// fittings only enter the draw list near the viewer or reflection camera.
-function emitFixtures(root, fine, coarse) {
-  const groups=Array.from({length:8},()=>[]);
-  for (const matrix of fine.transforms) {
-    const angle=Math.atan2(matrix.elements[14],matrix.elements[12]);
-    groups[Math.floor((angle+PI)*8/TAU)%8].push(matrix);
-  }
-  function batches(template) {
-    return Array.from(template.parts, ([material,parts])=>{
-      const geometry=mergeGeometries(parts);
-      for(const part of parts) part.dispose();
-      return {material,geometry};
-    });
-  }
-  const near=batches(fine), far=batches(coarse);
-  for (const transforms of groups) {
-    if (!transforms.length) continue;
-    const origin=new THREE.Vector3();
-    for (const matrix of transforms) origin.add(new THREE.Vector3().setFromMatrixPosition(matrix));
-    origin.divideScalar(transforms.length);
-    const lod=new THREE.LOD();
-    lod.name=fine.name+' sector';
-    lod.position.copy(origin);
-    const local=new THREE.Matrix4().makeTranslation(-origin.x,-origin.y,-origin.z);
-    const instances=transforms.map(matrix=>local.clone().multiply(matrix));
-    for (const [parts,distance] of [[near,0],[far,40]]) {
-      const group=new THREE.Group();
-      for (const {material,geometry} of parts) {
-        const mesh=new THREE.InstancedMesh(geometry,material,instances.length);
-        mesh.name=fine.name;
-        instances.forEach((matrix,i)=>mesh.setMatrixAt(i,matrix));
-        mesh.computeBoundingSphere();
-        group.add(mesh);
-      }
-      lod.addLevel(group,distance,.08);
-    }
-    root.add(lod);
-  }
-}
-
 function moldedBeam(m) {
   const beam=new Template('Moulded plaster beams and AC slots');
   beam.box(m.plaster,1,.258,.49,0,-.129,0);
@@ -1311,8 +1271,11 @@ function galleryInterior(root,m,colliders) {
     beams.emit(root);
     contact.emit(root);
     for (const sign of signs) sign.emit(root);
-    emitFixtures(root,lights,chandelier(m,false));
-    emitFixtures(root,stations,coolerRack(m,false));
+    lights.emit(root);
+    const racks=new THREE.Group();
+    racks.name='Riwaq • Zamzam stations';
+    stations.emit(racks);
+    root.add(racks);
     return carpets.finish(root);
   }
   return {soffit,furnish,finish};

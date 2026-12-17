@@ -11,7 +11,21 @@
 - `js/kaaba.js` models the jacquard Kiswah with subtle wind cloth physics, Hijr Ismail, and Maqam Ibrahim.
 - `js/riwaq.js` builds the three-tier inner arcades, coffered ceilings, chandeliers, and Zamzam stations.
 - `js/minarets.js` builds the monumental gates and minarets and integrates the detailed expansion prayer halls from `js/halls.js`.
-- `js/skyline.js` builds the Abraj Al Bait Clock Tower, Jabal Omar, and rocky Makkah mountains.
+- **Zone 2 completed** — `js/masa.js` builds the two-level Mas'a, Safa and Marwah rotundas, stairways, and green-lit jogging section. The controller registers the decks, balconies, landings, and treads. Press `M` to cycle through the gallery views.
+- **Zone 3 completed** — `js/skyline.js` builds the Abraj Al Bait podium, recessed granite portal, six hotel wings, clock shaft, four Makkah-time dials, and jeweled spire. Use `#portal` for the walking approach and `#tower` or `#clock` for aerial views. The module also builds Jabal Omar and the Makkah mountains.
+- **Zone 4 completed** — `js/atmosphere.js` manages Day (`1`), Sunset (`2`) and Night (`3`). It caches one directional shadow map, wide at sunset and focused on the Kaaba at other times. Only startup and actual lighting changes refresh the map. The cloth and its reflection continue to animate between captures. The HDR chain uses RenderPass, selective UnrealBloomPass (threshold 1.05, strength 0.42, radius 0.55), OutputPass and FXAA. Opaque luminous materials encode their contribution in the render target alpha. When renaming or adding luminous assemblies, check `lampType` and keep ordinary marble out of bloom.
+- **Quick travel** — Use `4` for Bab al-Kaaba, `5` for Hijr Ismail and Maqam Ibrahim, `6` for the second-floor Riwaq, and `7` for the expansion hall. Repeat `8` for Safa and the green section, or `9` for King Abdulaziz Gate and the Abraj portal. `H` toggles all HUD elements including the overview marker. Grounded presets use the existing floor raycaster.
+
+## Rendering fixes completed
+
+- After writing any batch of instance transforms, call `finishInstances` from `js/instances.js`. It marks the matrix buffer for upload and recomputes the box and sphere. Use the room-spanning option for interior walls, lighting, ceiling ribs and inlays. Only the revolving door batches change instance transforms during animation.
+- The Mas’a, Riwaq and expansion halls keep the detailed assemblies in static batches without camera-dependent list compaction, distance cutoffs or interior layer switching. The primary and overview cameras have a 2,500 m far plane. Fog starts at 350 m and ends at 2,200 m in every mode.
+- Mas’a lane markings share the paving shader and use pre-wrap derivatives. Keep distinct overlay faces at least 15 mm apart and use polygon offset factor and units of −1 for floor inlays. The nosings are decorative and the tread meshes remain the walkable surfaces.
+- The renderer requests the high-performance GPU and caps device pixel ratio at 1.5. Leave both shadow auto-update flags disabled and keep lamp and floodlight shadows off. For regression checks, turn around at `#green`, inspect the upper gallery, and look down the King Abdullah prayer hall. Changing view or reselecting the current lighting mode should not regenerate shadows.
+
+## Run locally
+
+Three.js r187 and the required add-ons are included under `vendor/three`. From the extracted directory run `python3 -m http.server 3000 --bind 127.0.0.1` (on Windows use `py -m http.server 3000 --bind 127.0.0.1`) and open `http://127.0.0.1:3000/` in a WebGL 2 browser. No build step is needed. The 60 FPS goal depends on the GPU and display resolution.
 
 ## Rules
 

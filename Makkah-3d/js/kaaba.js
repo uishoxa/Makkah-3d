@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { finishInstances } from './instances.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -930,6 +931,7 @@ function buildMaqam(parent,m) {
       matrix.setPosition(apothem*sin(a),.943,apothem*cos(a));
       mesh.setMatrixAt(i,matrix.multiply(member.matrixWorld));
     }
+    finishInstances(mesh);
     mesh.castShadow=!member.material.transparent;
     mesh.receiveShadow=true;
     cage.add(mesh);
@@ -993,6 +995,7 @@ function groundContact(parent) {
 function collisionModel(root) {
   const c=cos(KAABA.yaw), s=sin(KAABA.yaw);
   const plinth=.555;
+  const lanternAngles=[-1.408,0,1.408];
   function contains(p,r) {
     return abs(c*p.x-s*p.z)<X+plinth+r && abs(s*p.x+c*p.z)<Z+plinth+r;
   }
@@ -1022,7 +1025,7 @@ function collisionModel(root) {
     } else {
       obstacle(HIJR.x-HIJR.radius*cos(a),HIJR.radius*sin(a),HIJR.thickness/2+r,HIJR.height);
     }
-    for (const angle of [-1.408,0,1.408])
+    for (const angle of lanternAngles)
       obstacle(HIJR.x-HIJR.radius*cos(angle),HIJR.radius*sin(angle),.201+r,HIJR.height+1.81);
     if (flying && p.y>H-1.43) {
       const closest=THREE.MathUtils.clamp(x,-X-2.06,-X);

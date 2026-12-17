@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { finishInstances } from './instances.js';
 
 const {sin,cos,PI,abs,hypot,max} = Math;
 const turn=2*PI;
@@ -243,79 +244,6 @@ function hallMaterials(base,riwaq) {
     ribs:base.carved,screen:base.screen,ablaq:base.ablaq,roundel:base.roundel
   };
   return m;
-}
-
-// These batches share a visibility test across every finish of an assembly.
-// THREE.LOD.update receives the current camera before render-list traversal.
-// Culling and near/far selection use fixed typed buffers, including for
-// transforms behind the viewer. Walking collision never depends on a LOD.
-class HallInstances extends THREE.LOD {
-  constructor(ceiling) {
-    super();
-    this.name='Zone 1 • expansion prayer halls';
-    this.ceiling=ceiling;
-    this.layers.set(3);
-    this.frustum=new THREE.Frustum();
-    this.projection=new THREE.Matrix4();
-    this.eye=new THREE.Vector3();
-    this.batches=[];
-  }
-  addBatch(poses,detailed,coarse=[],range=44) {
-    if(!poses.length) return;
-    const meshes=[...detailed,...coarse];
-    const box=new THREE.Box3();
-    for(const mesh of meshes) {
-      mesh.geometry.computeBoundingBox();
-      box.union(mesh.geometry.boundingBox);
-      mesh.layers.set(3);
-      mesh.frustumCulled=false;
-      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      this.add(mesh);
-    }
-    const sphere=box.getBoundingSphere(new THREE.Sphere());
-    const bounds=poses.map(p=>sphere.clone().applyMatrix4(p));
-    const lists=[detailed,coarse].map(group=>({
-      group,ids:new Int32Array(poses.length).fill(-1),changed:false,size:0
-    }));
-    this.batches.push({poses,bounds,lists,limit:coarse.length?range*range:Infinity});
-  }
-  install(fine,coarse,range) {
-    const build=template=>{
-      if(!template) return [];
-      const group=new THREE.Group();
-      template.matrices=fine.matrices;
-      template.emit(group);
-      return [...group.children];
-    };
-    this.addBatch(fine.matrices,build(fine),build(coarse),range);
-  }
-  update(camera) {
-    this.eye.setFromMatrixPosition(camera.matrixWorld);
-    const below=this.eye.y<this.ceiling+.5;
-    // Instance bounds are in the local space of the elevated terrace.
-    this.worldToLocal(this.eye);
-    this.projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(this.matrixWorld);
-    this.frustum.setFromProjectionMatrix(this.projection);
-    for(const batch of this.batches) {
-      const {poses,bounds,lists,limit}=batch;
-      for(const list of lists) {list.size=0;list.changed=false;}
-      if(below) for(let i=0;i<poses.length;i++) {
-        const sphere=bounds[i];
-        if(!this.frustum.intersectsSphere(sphere)) continue;
-        const target=lists[ this.eye.distanceToSquared(sphere.center)<limit ? 0 : 1 ];
-        const row=target.size++;
-        if(target.ids[row]===i) continue;
-        target.changed=true;
-        target.ids[row]=i;
-        for(const mesh of target.group) mesh.setMatrixAt(row,poses[i]);
-      }
-      for(const list of lists) for(const mesh of list.group) {
-        mesh.visible=list.size>0;
-        mesh.count=list.size;
-        if(list.changed) mesh.instanceMatrix.needsUpdate=true;
-      }
-    }
-  }
 }
 
 function rod(part,mat,a,b,r,segments=6) {
@@ -598,14 +526,14 @@ function sconce(Assembly,m,high) {
 // Use the original four-barrel rack and carpet assets without moving,
 // recolouring or reparenting a single instance in the inner Riwaq.
 function racks(riwaq,poses,group) {
-  const source=riwaq.root.getObjectByName('Zamzam station sector');
-  const copy=level=>source.levels[level].object.children.map(o=>{
-    const instance=new THREE.InstancedMesh(o.geometry,o.material,poses.length);
+  const source=riwaq.root.getObjectByName('Riwaq • Zamzam stations');
+  for(const part of source.children) {
+    const instance=new THREE.InstancedMesh(part.geometry,part.material,poses.length);
     instance.name='Zone 1 • four-barrel Zamzam cart';
-    instance.computeBoundingSphere();
-    return instance;
-  });
-  group.addBatch(poses,copy(0),copy(1),28);
+    poses.forEach((pose,i)=>instance.setMatrixAt(i,pose));
+    finishInstances(instance,true);
+    group.add(instance);
+  }
 }
 
 // A filtered plan of the light fittings (red) and piers (green) gives
@@ -693,7 +621,7 @@ function marbleSheen(zones,posts,tiers,rings,hanging) {
 }
 
 // One indexed surface for all prayer rows keeps the existing floor
-// raycaster independent of visual LOD and the number of individual motifs.
+// raycaster independent of the number of individual motifs.
 function prayerRows(material) {
   const vertices=[],indices=[],uv=[];
   function row(center,yaw,width,depth) {
@@ -723,10 +651,12 @@ function prayerRows(material) {
 
 export function buildExpansionHalls(api) {
   const {Assembly,plan,sitePoint,siteYaw,trace,boundary,frame,riwaq,architecture,
-    colliders,deckY,base,edge}=api;
+    colliders,base,edge}=api;
   const north=sitePoint(1,0),east=sitePoint(0,1);
   const m=hallMaterials(base,riwaq);
-  const group=new HallInstances(deckY);
+  const group=new THREE.Group();
+  group.name='Zone 1 • expansion prayer halls';
+  group.layers.set(3);
   const grid=new Map(),columns=[],stations=[];
   const carpet=prayerRows(m.carpet);
   const stats={columns:0,arches:0,coffers:0,carpets:0,rings:0,chandeliers:0,pendants:0,
@@ -749,21 +679,17 @@ export function buildExpansionHalls(api) {
     return true;
   }
 
-  const pairs=[];
-  function pair(factory,distance) {
-    const fine=factory(true),coarse=factory(false);
-    pairs.push([fine,coarse,distance]);
-    return fine;
-  }
-  const post=pair(high=>pillar(Assembly,m,high),39);
-  const arches=pair(high=>arcade(api,m,high),45);
-  const coffer=pair(high=>ceiling(Assembly,m,high),48);
-  const hanging=pair(high=>pendant(Assembly,m,high),36);
-  const tiers=pair(high=>chandelier(Assembly,m,high),45);
-  const rings=pair(high=>emeraldRings(Assembly,m,high),64);
-  const niches=pair(high=>lining(api,m,false,high),46);
-  const portals=pair(high=>lining(api,m,true,high),48);
-  const lamps=pair(high=>sconce(Assembly,m,high),32);
+  // Emit the original detailed assemblies once. Camera movement never
+  // changes their transforms, fixture counts or material assignments.
+  const post=pillar(Assembly,m,true);
+  const arches=arcade(api,m,true);
+  const coffer=ceiling(Assembly,m,true);
+  const hanging=pendant(Assembly,m,true);
+  const tiers=chandelier(Assembly,m,true);
+  const rings=emeraldRings(Assembly,m,true);
+  const niches=lining(api,m,false,true);
+  const portals=lining(api,m,true,true);
+  const lamps=sconce(Assembly,m,true);
   const dark=new Assembly('Zone 1 • contact shade');
   const discs=new Assembly('Zone 1 • marble medallions');
   const glow=new Assembly('Zone 1 • warm pools of light');
@@ -962,8 +888,8 @@ export function buildExpansionHalls(api) {
 
   function finish() {
     structure();gates();furnish();
-    for(const [fine,far,range] of pairs) group.install(fine,far,range);
-    for(const assembly of [dark,discs,glow,ceilingEdge,head,jamb]) group.install(assembly);
+    for(const assembly of [post,arches,coffer,hanging,tiers,rings,niches,portals,lamps,
+                           dark,discs,glow,ceilingEdge,head,jamb]) assembly.emit(group);
     racks(riwaq,stations,group);
     architecture.add(group,marbleSheen(zones,post,tiers,rings,hanging));
     return carpet.finish(architecture);
