@@ -29,7 +29,7 @@ kbd {
   min-width:20px; height:21px; font:500 11px system-ui,sans-serif;
   color:var(--gold); background:#fff1; border:1px solid #ffffff26;
 }
-.panel, .compass, .dock, #fullscreen, #status, #scale {
+.panel, .compass, .dock, #fullscreen, #status, #scale, #exports {
   position:absolute; border-radius:15px; background:var(--glass); border:var(--line);
   box-shadow:0 5px 24px #06121d2b;
 }
@@ -45,6 +45,23 @@ header p { color:var(--gold); margin-top:4px; }
 summary { position:absolute; right:11px; top:16px; width:35px; height:35px; }
 summary::-webkit-details-marker { display:none; }
 #help[open] { max-height:calc(100dvh - 120px); overflow:auto; }
+.panel:has(#help[open]) + #exports { display:none; }
+#exports {
+  --offset:80px; top:calc(var(--edge) + var(--offset)); left:var(--edge);
+  z-index:2; padding:4px; font-size:13px; overflow:auto;
+  max-height:calc(100dvh - var(--offset) - 2 * var(--edge));
+}
+#exports summary, #exports button {
+  position:static; width:100%; height:34px; padding:0 10px; justify-content:flex-start;
+}
+#exports summary { color:var(--gold); font-weight:600; }
+#exports summary svg { width:16px; }
+#exports summary svg:last-child { width:14px; margin-left:auto; }
+#exports[open] { width:224px; }
+#exports[open] summary svg:last-child { transform:rotate(180deg); }
+#exports button:disabled { opacity:.6; }
+#exports p:not(:empty) { padding:7px 10px; border-top:var(--line); font-size:12px; }
+#exports a { color:var(--gold); }
 .telemetry { padding:14px 0; border-block:var(--line); margin:14px 0; }
 .row, #position { justify-content:space-between; }
 small { font:inherit; text-transform:lowercase; }
@@ -96,6 +113,7 @@ output { color:white; }
   #scale { bottom:calc(var(--edge) + 112px); }
 }
 @media(max-width:720px), (max-height:480px) {
+  #exports { --offset:116px; }
   .panel { width:240px; padding:10px 12px; }
   h1 { font-size:20px; }
   .seal { width:32px; }
@@ -121,6 +139,8 @@ output { color:white; }
   kbd { min-width:16px; height:18px; }
 }
 @media(max-height:480px) and (min-width:546px) {
+  #exports { --offset:65px; max-height:max(80px, calc(100dvh - 2 * var(--edge) - 169px)); }
+  #exports summary, #exports button { height:28px; }
   .lighting { top:var(--edge); right:calc(var(--edge) + 64px); left:auto; }
   .lighting kbd, .places kbd { display:none; }
   .places { display:flex; }

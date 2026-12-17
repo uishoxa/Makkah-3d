@@ -142,3 +142,38 @@ function frame(now) {
 }
 document.addEventListener('visibilitychange', () => { previous = undefined; });
 renderer.setAnimationLoop(frame);
+
+// Export is idle until a landmark is requested. The HUD's data-clean rule
+// handles the panel together with all other controls.
+const exportsPanel = document.querySelector('#exports');
+exportsPanel.addEventListener('click', async event => {
+  const button = event.target.closest('button[data-glb]');
+  if (!button || button.disabled) return;
+  const buttons = exportsPanel.querySelectorAll('button');
+  const status = exportsPanel.querySelector('[role=status]');
+  for (const item of buttons) item.disabled = true;
+  status.textContent = 'Preparing GLB…';
+  try {
+    const { exportGLB } = await import('./export-glb.js');
+    const target = button.dataset.glb;
+    const data = await exportGLB(target, {
+      courtyard: reflector.parent, kaaba: kaaba.volume, riwaq: riwaq.root,
+      exterior: exterior.root, masa: masa.root, abraj: skyline.abraj
+    });
+    const link = document.createElement('a');
+    link.download = target + '.glb';
+    link.href = URL.createObjectURL(new Blob([data], {type: 'model/gltf-binary'}));
+    link.textContent = 'Download again';
+    status.replaceChildren('GLB ready · ', link);
+    link.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(link.href);
+      if (link.isConnected) status.textContent = '';
+    }, 60000);
+  } catch (error) {
+    console.error('GLB export failed', error);
+    status.textContent = 'Export failed. Retry or select a smaller landmark.';
+  } finally {
+    for (const item of buttons) item.disabled = false;
+  }
+});

@@ -23,6 +23,13 @@
 - Mas’a lane markings share the paving shader and use pre-wrap derivatives. Keep distinct overlay faces at least 15 mm apart and use polygon offset factor and units of −1 for floor inlays. The nosings are decorative and the tread meshes remain the walkable surfaces.
 - The renderer requests the high-performance GPU and caps device pixel ratio at 1.5. Leave both shadow auto-update flags disabled and keep lamp and floodlight shadows off. For regression checks, turn around at `#green`, inspect the upper gallery, and look down the King Abdullah prayer hall. Changing view or reselecting the current lighting mode should not regenerate shadows.
 
+## Blender export
+
+- Press Esc to release the pointer, open **Export GLB** and choose a landmark. H hides the entire HUD. The local r187 exporter and `js/export-glb.js` load on the first request. Files are generated in the browser.
+- The Kaaba precinct includes Hijr Ismail and Maqam Ibrahim. Safa and Marwah share the Mas’a gallery. The Abraj podium includes the entrance and revolving doors. Preserve the leading podium ranges recorded in `js/skyline.js` when editing the tower batches. The full complex includes Abraj and omits the sky, surrounding city, mountains, cameras and lights.
+- Import with **File → Import → glTF 2.0** in Blender 4.3 or newer. Exports share the original site coordinates in metres. Use Frame Selected to locate an outlying landmark. Repeated parts use `EXT_mesh_gpu_instancing`. Make linked geometry single-user and create separate non-overlapping bake UVs as needed before baking unique shadows.
+- Canvas textures and PBR materials are embedded. Dedicated height maps include a normal-map fallback. Custom WebGL shading, wind, mirror reflections, lamp halos and bloom do not run in Blender. Use Blender lighting for baking.
+
 ## Run locally
 
 Three.js r187 and the required add-ons are included under `vendor/three`. From the extracted directory run `python3 -m http.server 3000 --bind 127.0.0.1` (on Windows use `py -m http.server 3000 --bind 127.0.0.1`) and open `http://127.0.0.1:3000/` in a WebGL 2 browser. No build step is needed. The 60 FPS goal depends on the GPU and display resolution.

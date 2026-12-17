@@ -235,11 +235,12 @@ class Kit {
     this.add('rod',()=>new THREE.CylinderGeometry(.5,.5,1,8),mat,0,0,0);
     this.groups.get('rod-'+mat.id).matrices.at(-1).multiply(matrix);
   }
-  emit(root,copies=1) {
+  emit(root,copies=1,partOfPodium=false) {
     const group=new THREE.Group();
     group.name=this.name;
-    for(const {key,material,matrices,colors} of this.groups.values()) {
+    for(const {key,material,matrices,colors,podiumCount} of this.groups.values()) {
       const mesh=new THREE.InstancedMesh(this.shapes.get(key),material,matrices.length*copies);
+      if(partOfPodium || podiumCount) mesh.userData.podiumCount=partOfPodium?mesh.count:podiumCount;
       mesh.name=this.name+' • '+key;
       matrices.forEach((matrix,i)=>mesh.setMatrixAt(i,matrix));
       colors.forEach((color,i)=>mesh.setColorAt(i,color));
@@ -540,7 +541,7 @@ function revolvingDoors(root,m) {
     kit.box(m.brass,1.17*sin(a),1.58,1.17*cos(a),.087,.103,2.32,a);
   }
   const rotation=new THREE.Matrix4(), transform=new THREE.Matrix4();
-  const doors=kit.emit(root,DOOR_CENTERS.length);
+  const doors=kit.emit(root,DOOR_CENTERS.length,true);
   const sets=[...kit.groups.values()];
   for(const mesh of doors.children) {
     mesh.layers.set(3);
@@ -1547,11 +1548,14 @@ export function buildSkyline(scene,exterior,sun=new THREE.Vector3(-.73,.94,-.96)
   const kit=new Kit('Royal Clock Tower and six hotel wings');
   const towerMaterials=abrajFinishes(m);
   podium(kit,towerMaterials);
+  // The podium is the leading range of each shared batch. Keep its boundary
+  // for GLB selection without splitting the live tower's draw calls.
+  for(const batch of kit.groups.values()) batch.podiumCount=batch.matrices.length;
   hotels(kit,towerMaterials);
   clockTower(kit,towerMaterials);
   const entrance=new Kit('Abraj • granite entrance');
   portal(entrance,towerMaterials);
-  entrance.emit(abraj).traverse(node=>node.layers.set(3));
+  entrance.emit(abraj,1,true).traverse(node=>node.layers.set(3));
   kit.emit(abraj);
   const hands=clockHands(abraj);
   const doors=revolvingDoors(abraj,towerMaterials);
