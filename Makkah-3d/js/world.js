@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { surface } from './textures.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 
 // Image coordinates refer to the supplied 1024 × 576 plan. +X right, +Z down,
@@ -85,54 +86,6 @@ function makeTerrain() {
   return { steps, heightAt, constrain };
 }
 
-// Periodic, seeded value noise with domain warping. Bake once at 2K, then let
-// hardware mipmapping and anisotropic filtering resolve glancing angles.
-function marbleTexture(renderer) {
-  const size = 2048;
-  let seed = 419;
-  const random = () => ((seed = Math.imul(1664525, seed) + 1013904223 >>> 0) / 4294967296);
-  const values = Float32Array.from({ length: 256 * 256 }, random);
-  function noise(x, y, mask) {
-    const ix = Math.floor(x), iy = Math.floor(y);
-    const x0 = ix & mask, x1 = (ix + 1) & mask;
-    const y0 = (iy & mask) << 8, y1 = ((iy + 1) & mask) << 8;
-    x -= ix; y -= iy;
-    x *= x * (3 - 2 * x); y *= y * (3 - 2 * y);
-    return (values[y0 + x0] * (1 - x) + values[y0 + x1] * x) * (1 - y)
-         + (values[y1 + x0] * (1 - x) + values[y1 + x1] * x) * y;
-  }
-  const data = new Uint8Array(size * size * 4);
-  for (let y = 0, i = 0; y < size; y++) {
-    const v = y / size;
-    for (let x = 0; x < size; x++) {
-      const u = x / size;
-      const grain = noise(u * 256, v * 256, 255);
-      const cloud = noise(u * 8, v * 8, 7);
-      const warp = cloud * .42 + .18 * noise(u * 32, v * 32, 31)
-        + .052 * noise(u * 128, v * 128, 127) + .024 * grain;
-      const a = noise((u + v) * 8 + warp * 3, v * 4 + warp, 3);
-      const b = Math.abs(a + .08 * grain - .54);
-      const veins = 23 / (1 + b * b * 4700) + 12 / (1 + b * b * 155);
-      const tone = 232 + 12 * cloud + (grain - .5) * 9 + (random() - .5) * 12 - veins;
-      data[i++] = tone - 6;
-      data[i++] = tone - 3;
-      data[i++] = Math.min(255, tone + 1);
-      data[i++] = 255;
-    }
-  }
-  const texture = new THREE.DataTexture(data, size, size);
-  texture.name = 'Veined marble • 8 m';
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.setScalar(1 / 8);
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
-  texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.needsUpdate = true;
-  return texture;
-}
-
 // UVs are measured in metres. A derivative-filtered secondary grid keeps the
 // dark inlays sharp at eye level without producing moiré from the plan camera.
 const stonePattern = /* glsl */`
@@ -150,9 +103,9 @@ const stonePattern = /* glsl */`
   }
 `;
 
-function stone(map, reflection) {
+function stone(paving, reflection) {
   const material = new THREE.MeshStandardMaterial({
-    map, color: 0xe4e7ec, roughness: .28, metalness: 0
+    ...paving, color: 0xe4e7ec
   });
   material.customProgramCacheKey = () => reflection ? 'polished' : 'satin';
   material.onBeforeCompile = shader => {
@@ -173,23 +126,35 @@ function stone(map, reflection) {
         vec2 cell = floor(metres / vec2(.8, .95));
         float variation = tileHash(cell);
         vec2 shift = vec2(variation, tileHash(cell.yx + 41.));
-        vec3 plate = textureGrad(map, vMapUv + shift, dFdx(vMapUv), dFdy(vMapUv)).rgb;
+        vec2 tileUv = vMapUv + shift;
+        vec2 du = dFdx(vMapUv), dv = dFdy(vMapUv);
+        vec3 plate = textureGrad(map, tileUv, du, dv).rgb;
         float grout = joint(metres, vec2(.8, .95), .005);
         float inlay = joint(metres, vec2(3.2, 1.9), .016);
         float seam = max(.79 * grout, .92 * inlay);
         diffuseColor.rgb *= plate * (.92 + .10 * variation) * (1. - seam);
       `)
       .replace('#include <roughnessmap_fragment>', `
-        #include <roughnessmap_fragment>
-        roughnessFactor += seam * .38 + .075 * variation;
+        float faceRoughness = textureGrad(roughnessMap, tileUv, du, dv).g;
+        float roughnessFactor = mix(faceRoughness + .011 * (variation-.5), .68, grout);
+        roughnessFactor = mix(roughnessFactor, .30, inlay);
+      `)
+      .replace('#include <normal_fragment_maps>', `
+        vec3 polishN = textureGrad(normalMap, tileUv, du, dv).xyz * 2. - 1.;
+        vec2 offset = mod(metres + vec2(.4,.475),vec2(.8,.95)) - vec2(.4,.475);
+        // Normals point inward at either lip of a recessed joint. Fade when
+        // the pixel spans the bevel, before the sign change can shimmer.
+        vec2 lip = smoothstep(.002,.006,abs(offset))*(1.-smoothstep(.006,.014,abs(offset)));
+        polishN.xy -= .13 * sign(offset) * lip * (1.-smoothstep(.005,.026,fwidth(metres))) * (1.-inlay);
+        normal = normalize(tbn * polishN);
       `);
     if (reflection) {
       shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
         vec2 uvR = vMirror.xy / vMirror.w;
         float grazing = 1. - clamp(dot(normal, geometryViewDir), 0., 1.);
-        float polish = (.055 + .68 * pow(grazing, 3.4)) * (1. - seam);
+        float polish = (.043 + .55 * pow(grazing, 3.4)) * (1. - seam) * (1.15 - roughnessFactor);
         uvR.y += .003 * (variation - .5) + .007 * (plate.g - .8);
-        float blur = .001 + .006 * grazing + .003 * variation;
+        float blur = .0008 + roughnessFactor * (.012 + .029*grazing);
         vec3 mirrored = texture2D(uMirror, uvR).rgb * .28;
         for (int i = 1; i <= 3; i++) {
           vec2 delta = vec2(.23, 1.) * float(i) * blur;
@@ -233,7 +198,7 @@ function builder() {
 
 export function buildWorld(scene, renderer) {
   const terrain = makeTerrain();
-  const map = marbleTexture(renderer);
+  const map = surface('paving');
   const group = new THREE.Group();
   group.name = 'Mataf • ground and terraces';
   scene.add(group);

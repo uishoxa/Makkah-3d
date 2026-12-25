@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { configure, surface, metal } from './textures.js';
 import { finishInstances } from './instances.js';
 
 const {sin,cos,PI,abs,hypot,max} = Math;
@@ -11,9 +12,7 @@ function canvas(width,height,draw,data=false) {
   surface.height=height;
   draw(surface.getContext('2d'),width,height);
   const map=new THREE.CanvasTexture(surface);
-  map.wrapS=map.wrapT=THREE.RepeatWrapping;
-  map.anisotropy=4;
-  if(!data) map.colorSpace=THREE.SRGBColorSpace;
+  configure(map,!data);
   return map;
 }
 
@@ -212,8 +211,8 @@ function hallMaterials(base,riwaq) {
   const standard=(color,opts={})=>new THREE.MeshStandardMaterial({color,roughness:.57,...opts});
   const scroll=scrollMap(),words=friezeMap(),plate=ceilingPlate(false);
   const envMap=base.gold.envMap;
-  const marble=base.stone.map;
-  const trim=standard(0xf1e6d2,{map:marble,roughness:.36});
+  const marble=surface('marble');
+  const trim=standard(0xf1e6d2,marble);
   const glow=standard(0xfff3cd,{emissive:0xffcd7a,emissiveIntensity:2.55});
   const lightMap=gradientMap('rgba(255,185,92,0)','rgba(255,201,115,.68)','rgba(255,172,55,.19)');
   const shadow=gradientMap('rgba(28,22,20,0)','rgba(28,22,20,.89)','rgba(28,22,20,.53)');
@@ -228,18 +227,17 @@ function hallMaterials(base,riwaq) {
   const fabric=riwaq.root.getObjectByName('Emerald prayer rows').material;
   const m={
     glow,trim,halo,spill,carpet:fabric,shade:decal(shadow),inlay:decal(medallionMap()),
-    stone:standard(0xf2eeea,{map:marble,bumpMap:marble,bumpScale:.048,roughness:.39}),
-    granite:standard(0x777c82,{map:base.grey.map,envMap,envMapIntensity:.23,roughness:.33}),
-    verde:standard(0x407461,{map:base.grey.map,bumpMap:base.grey.map,bumpScale:.08,
-      envMap,envMapIntensity:.19,roughness:.22}),
+    stone:standard(0xf2eeea,marble),
+    granite:standard(0x777c82,{...surface('granite'),envMap,envMapIntensity:.23}),
+    verde:standard(0x407461,{...surface('granite'),envMap,envMapIntensity:.19}),
     band:standard(0x766249), plaster:standard(0xeddfc7),
     relief:standard(0xfffbf0,{map:scroll,bumpMap:scroll,bumpScale:.41}),
     frieze:standard(0xffffff,{map:words,bumpMap:words,bumpScale:.18,emissiveMap:words,
       emissive:0xffd687,emissiveIntensity:.24}),
     ceiling:standard(0xffffff,{map:plate,bumpMap:ceilingPlate(true),bumpScale:.58,emissiveMap:plate,
       emissive:0xffe5cb,emissiveIntensity:.28}),
-    brass:standard(0xd49847,{metalness:.89,roughness:.27,envMap,envMapIntensity:1.04}),
-    bronze:standard(0x825024,{metalness:.69,roughness:.44,envMap,envMapIntensity:.75}),
+    brass:standard(0xd49847,metal(.27,.91,1.04)),
+    bronze:standard(0x825024,metal(.39,.85,.77)),
     emerald:standard(0x137254,{emissive:0x11b666,emissiveIntensity:.9}),
     ribs:base.carved,screen:base.screen,ablaq:base.ablaq,roundel:base.roundel
   };

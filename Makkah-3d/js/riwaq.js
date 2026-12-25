@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { configure, surface, metal, reflection } from './textures.js';
 import { finishInstances } from './instances.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PLAN } from './world.js';
@@ -93,35 +94,8 @@ function canvasTexture(size, paint, data = false) {
   canvas.width = canvas.height = size;
   paint(canvas.getContext('2d'), size);
   const map = new THREE.CanvasTexture(canvas);
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.anisotropy = 4;
-  if (!data) map.colorSpace = THREE.SRGBColorSpace;
+  configure(map,!data);
   return map;
-}
-
-function marbleMap() {
-  return canvasTexture(1024, (ctx, n) => {
-    const img = ctx.createImageData(n, n);
-    let seed = 483;
-    for (let y = 0, k = 0; y < n; y++) {
-      for (let x = 0; x < n; x++, k += 4) {
-        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-        const grain = seed / 4294967296 - .5;
-        const u = x * TAU / n, v = y * TAU / n;
-        const drift = sin(4*u + 2*v) + .35*sin(11*v - 8*u) + .09*sin(44*u + 18*v);
-        const vein = sin(u - 2*v + drift * .64 + grain * .06);
-        const value = 236 + drift * 5 + grain * 15 - 27 / (1 + 680 * vein * vein);
-        img.data[k] = value + 2;
-        img.data[k+1] = value;
-        img.data[k+2] = value - 4;
-        img.data[k+3] = 255;
-      }
-    }
-    ctx.putImageData(img, 0, 0);
-    ctx.fillStyle = 'rgba(70,62,54,.43)';
-    for (let j = 0; j < n; j += 256) ctx.fillRect(0, j, n, 2);
-    for (let i = 0; i < n; i += 512) ctx.fillRect(i, 0, 2, n);
-  });
 }
 
 // Interlaced rosettes and paired leaves, repeated seamlessly. The same
@@ -209,25 +183,25 @@ function roundel(height = false) {
 }
 
 function finishes() {
-  const marble = marbleMap();
+  const marble = surface('marble');
   const relief = carving('color'), bump = carving('bump');
   const standard = (color, options = {}) =>
     new THREE.MeshStandardMaterial({color,roughness:.64,...options});
-  const stone = color => standard(color, {map:marble,bumpMap:marble,bumpScale:.10});
+  const stone = color => standard(color, {...marble, bumpScale:.1});
   const carved = color => standard(color, {map:relief,bumpMap:bump,bumpScale:.39});
   return {
-    marble:stone(0xfdfaf9), shade:stone(0xa79989), sandstone:stone(0xe4ab78),
+    marble:stone(0xfdfaf9), shade:standard(0xa79989,surface('limestone')), sandstone:standard(0xe4ab78,surface('limestone')),
     relief:carved(0xfffcf6), ochre:carved(0xe1ac79),
-    edge:standard(0xf4eee3), granite:stone(0x514b47), bronze:standard(0x896432),
-    gold:standard(0xe4af54,{roughness:.28,metalness:.34}),
-    steel:standard(0x9a9fa0,{roughness:.38}), dark:standard(0x494344),
+    edge:standard(0xf4eee3), granite:standard(0x796f6a,{...surface('granite'),...reflection(.21)}), bronze:standard(0x896432,metal(.39,.84)),
+    gold:standard(0xe4af54,metal(.26,.96)),
+    steel:standard(0x9a9fa0,metal(.34)), dark:standard(0x494344),
     teal:standard(0x136056), lattice:standard(0xc8af8a,{map:carving('screen'),alphaTest:.44,side:THREE.DoubleSide}),
     medallion:standard(0xffffff,{map:roundel(),bumpMap:roundel(true),bumpScale:.26,alphaTest:.5,roughness:.38}),
     glass:new THREE.MeshPhysicalMaterial({color:0x79b2ae,roughness:.14,transparent:true,opacity:.44,
       depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,clearcoat:1}),
     lamp:new THREE.MeshBasicMaterial({color:0xffe2a1,toneMapped:false}),
     light:new THREE.MeshBasicMaterial({color:0xfff8e9,toneMapped:false}),
-    dome:standard(0xfffcf2,{roughness:.48})
+    dome:standard(0xfffcf2,surface('limestone'))
   };
 }
 
@@ -838,28 +812,6 @@ function carpetMap() {
   });
 }
 
-// A static studio reflection for polished metal avoids a cube camera for
-// each light and cart. The reflection follows the view-space surface normal.
-function polishedMetal(tints) {
-  const matcap=canvasTexture(256,(ctx,n)=>{
-    const gradient=ctx.createLinearGradient(0,0,0,n);
-    const stops=[0,.12,.22,.36,.44,.49,.56,.68,.78,.89,1];
-    const shades=[1,2,3,2,1,0,1,3,2,1,3];
-    stops.forEach((t,i)=>gradient.addColorStop(t,tints[shades[i]]));
-    ctx.fillStyle=gradient;
-    ctx.fillRect(0,0,n,n);
-    for(const x of [39,161,216]) {
-      const gleam=ctx.createLinearGradient(x-22,0,x+22,0);
-      gleam.addColorStop(0,'rgba(255,255,249,0)');
-      gleam.addColorStop(.5,'rgba(255,255,249,.72)');
-      gleam.addColorStop(1,'rgba(255,255,249,0)');
-      ctx.fillStyle=gleam;
-      ctx.fillRect(x-22,0,44,n);
-    }
-  });
-  return new THREE.MeshMatcapMaterial({matcap,toneMapped:false});
-}
-
 function interiorFinishes() {
   const pattern=cofferMap(false);
   const fretwork=canvasTexture(128,(ctx,n)=>{
@@ -887,10 +839,10 @@ function interiorFinishes() {
     coffer:new THREE.MeshStandardMaterial({map:pattern,bumpMap:cofferMap(true),bumpScale:.33,
       roughness:.78,emissiveMap:pattern,emissive:0xd9e4ff,emissiveIntensity:.195}),
     diffuser:new THREE.MeshStandardMaterial({map:grille,roughness:.69}),
-    carpet:new THREE.MeshStandardMaterial({map:carpetMap(),roughness:1}),
+    carpet:new THREE.MeshStandardMaterial(surface('carpet',carpetMap())),
     fretwork:new THREE.MeshBasicMaterial({map:fretwork,toneMapped:false}),
-    brass:polishedMetal(['#46270d','#976227','#e0ad56','#fff1b2']),
-    chrome:polishedMetal(['#292c2e','#737473','#c6c6be','#ffffff']),
+    brass:new THREE.MeshStandardMaterial({color:0xe2ab57,...metal(.295,.91,1.04)}),
+    chrome:new THREE.MeshStandardMaterial({color:0xc5c6c2,...metal(.24,.95)}),
     plaster:new THREE.MeshStandardMaterial({color:0xfffcf5,emissive:0x484846}),
     globe:new THREE.MeshStandardMaterial({color:0xfff9e1,emissive:0xffda91,emissiveIntensity:.82}),
     enamel:new THREE.MeshStandardMaterial({color:0x216f53}),
@@ -1289,8 +1241,7 @@ export function buildRiwaq(scene, sunDirection) {
   const modern=buildModern(m), historic=buildHistoric(m);
   const rear=buildRear(m);
   const polished=m.marble.clone();
-  polished.roughness=.215;
-  polished.bumpScale=.025;
+  Object.assign(polished,reflection(.21));
   const floor=decks(root,polished);
   const colliders=colliderIndex();
   const interior=galleryInterior(root,m,colliders);

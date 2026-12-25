@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { initTextures, shareFinishSamples } from './textures.js';
 import { buildWorld } from './world.js';
 import { buildKaaba } from './kaaba.js';
 import { buildRiwaq } from './riwaq.js';
@@ -23,6 +24,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = .93;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.autoUpdate = false;
+initTextures(renderer);
 // r187 removes the PCFSoftShadowMap implementation and remaps it to PCF.
 // Use its native soft PCF kernel directly, avoiding a warning every startup.
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -80,6 +82,7 @@ exterior.root.traverse(object => {
 });
 scene.add(controls.planCamera);
 export const atmosphere = createAtmosphere(scene, renderer, camera);
+shareFinishSamples(scene);
 
 // Reuse the blurred reflection between cloth updates while the eye is
 // stationary. A camera move, lighting change or resize refreshes it at once.

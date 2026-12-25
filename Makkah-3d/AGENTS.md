@@ -23,6 +23,50 @@
 - Mas’a lane markings share the paving shader and use pre-wrap derivatives. Keep distinct overlay faces at least 15 mm apart and use polygon offset factor and units of −1 for floor inlays. The nosings are decorative and the tread meshes remain the walkable surfaces.
 - The renderer requests the high-performance GPU and caps device pixel ratio at 1.5. Leave both shadow auto-update flags disabled and keep lamp and floodlight shadows off. For regression checks, turn around at `#green`, inspect the upper gallery, and look down the King Abdullah prayer hall. Changing view or reselecting the current lighting mode should not regenerate shadows.
 
+## Phase 2, Step 1 — Procedural PBR surfaces
+
+Implemented for Three.js r187. This step changes surface appearance only. Later Phase 2 work is out of scope.
+
+- `js/main.js` calls `initTextures(renderer)` before scene construction. `js/textures.js` owns the seeded periodic fields, shared finish cache, texture configuration and wrapped Sobel conversion. `surface(kind)` returns material options. Artwork-driven sets are cached by input texture. Change UV scale with a cloned texture, never by changing a shared repeat. The slab variant shares the paving image sources.
+- Use `configure` for sRGB albedo and pass false for linear data. Generated maps use trilinear mipmaps, linear magnification and up to 8× anisotropy. `sobelNormals` takes height samples in canvas row order and reverses the row gradient when flipY is disabled. Keep the normal and color transforms matched.
+- Packed linear ORM uses red for local cavity occlusion, green for roughness and blue for metal coverage. Cavity AO uses UV0, separate from any future baked lighting. Complete channels use scalar 1. Dielectrics use scalar metalness 0. The shared brushed finish modulates each metal's nominal roughness. `shareFinishSamples` reuses the roughness fetch in the r187 AO and mixed-metal chunks. Check those chunks after a Three.js upgrade. Keep GLB export in sync with these packed channels.
+- Mataf and Mas’a keep their original metre-based grout, paving boundaries and inlays. The filtered joint also controls roughness and recessed bevels. The Mas’a retains its existing analytic lamp and window reflections. Dark trim uses the existing vertex tint to select granite within the same batches. Abraj uses site-scale projection on instanced masonry, panel-varying dielectric glazing and the existing filtered courtyard probe. The canopy peaks and crescent lack UVs and use scalar PBR finishes.
+- The original jacquard, embroidery canvases and prayer-row motifs supply the textile data. Do not redraw their Arabic artwork. Preserve the seeded boulder sequence in `js/masa.js` independently of the outcrop texture. The upgraded brass and steel fittings use physical materials and the same static reflection probe as the gold. No additional lighting, reflection or shadow pass is needed.
+
+| Surface | Albedo | Normal | ORM |
+| --- | --- | --- | --- |
+| Mataf, piazza, Mas’a paving and plain marble | 1536 | 512 | 512 |
+| Coursed marble | 1024 | 1024 | 1024 |
+| Limestone and granite | 512 | 512 | 512 |
+| Safa and Marwah outcrops | 768 | 768 | 768 |
+| Silk jacquard | 2048 | 1024 | 1024 |
+| Hizam and Sitara | 2048 | 1024 | 2048 |
+| Emerald carpet | 1024 | 512 | 512 |
+| Brushed metal | Material tint | — | 256 |
+
+Sizes are square pixels per map. The 2K embroidery coverage stays at artwork resolution. Relief uses a 2×2 average before Sobel filtering to limit shimmer. Sharp material boundaries come from the same surface fields. Shader-only joints, trim selection, projection and reflection effects remain specific to the viewer. Blender receives the underlying PBR maps.
+
+### Verification and performance
+
+Compared the original `makkah-3d-final.zip` with Step 1 in headless Chromium using ANGLE SwiftShader. Inspected 16 pairs at 896 × 536 with matching camera transforms and lighting modes, including sunset and night. The Kiswah shows a distinct dark jacquard behind the gold threads, the Mataf and Mas’a show flush veins with duller joints, and the rock faces have finer mineral shading. Emerald row borders remain aligned. The Riwaq, hall, portal, glass and aerial views showed no obvious new discontinuities, inverted relief or intrusive repetition. A still comparison cannot establish shimmer during movement.
+
+- Pixel checks covered wrapped normal orientation in both flip modes, decoded vector lengths, recessed marble joints, the embroidery mask against black fabric, linear ORM channels, dielectric glass, texture filtering and independent repeat transforms. Marble faces measured about 0.13–0.21 roughness and grout 0.68. The prayer carpet measured 0.91–0.96. No viewer console errors, shader warnings or WebGL errors appeared in the render sweep.
+- With the clock fixed, 594 mesh records matched the baseline for positions, indices, normals, world transforms, instance matrices, counts and culling flags. The original builders produced different UV buffers on 41 meshes with the updated mapping. All 460 instanced batches and all 17 registered walkable surfaces remain. The HUD toggle, eight destinations on keys 4–9, lighting controls, walking and Mas’a stair ascent passed.
+- All four GLB downloads validated with zero errors and imported into Blender with packed images. Full-complex export still emits Three.js’s existing warning when it normalizes a source normal attribute on the export copy. Baked UV unwrapping and lighting remain separate work.
+
+For the paired timings, the animation loop was paused, cloth time fixed and the same scene and composer rendered with a one-pixel synchronous readback. The figures are warm mean frame times and reciprocal FPS, with the stationary mirror reused. Screenshot encoding was excluded.
+
+| View and sample count | Original ms / FPS | Step 1 ms / FPS | Draws, both | Triangles, both |
+| --- | ---: | ---: | ---: | ---: |
+| Mataf, 2 | 5,285 / 0.189 | 5,749 / 0.174 | 541 | 5,584,364 |
+| Green gallery, 3 | 5,663 / 0.177 | 7,085 / 0.141 | 426 | 5,195,424 |
+
+A separate live run at `#green` with the regular animation loop and a 720 × 460 viewport measured 0.259 FPS over five frame intervals (3,864 ms on average) on SwiftShader. All 460 batches had valid bounds. Only the directional light cast shadows and both auto-update flags remained off.
+
+Scene setup before rendering took 4.25 s originally and 5.61 s with Step 1 in this run. At the end of the sweep, Three.js reported 84 and 99 textures respectively, including render targets. Estimated storage for unique images in standard material slots rose from 438 to 506 MiB assuming RGBA8 and full mip chains. This estimate excludes render targets, shader-only images, the HDR probe, driver overhead and CPU copies. Actual GPU memory was unavailable.
+
+The optimized version uses smaller relief maps, shared slab images and single ORM lookups. Software frame time still increased by 9% at the Mataf and 25% in the green gallery. **60 FPS on a laptop GPU remains unverified.** Before adding more maps, profile startup, texture memory, moving views and GPU frame times at the target resolution. Keep the 16.7 ms budget, existing instancing, static shadow refresh and full draw distance. Check cloth and reflective seams in motion on physical hardware.
+
 ## Blender export
 
 - Press Esc to release the pointer, open **Export GLB** and choose a landmark. H hides the entire HUD. The local r187 exporter and `js/export-glb.js` load on the first request. Files are generated in the browser.

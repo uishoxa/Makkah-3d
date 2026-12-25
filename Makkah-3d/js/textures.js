@@ -1,0 +1,267 @@
+import * as THREE from 'three';
+
+// One cache for the life of the viewer. All outputs are mipmapped CanvasTextures
+// so the GLB exporter can also read their exact texels without a GPU readback.
+const cache = new Map();
+let anisotropy = 1;
+let probe;
+export function initTextures(renderer) {
+  anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+}
+export function setCourtyardProbe(texture) { probe = texture; }
+export function reflection(intensity) { return {envMap: probe, envMapIntensity: intensity}; }
+
+export function configure(texture, color = true, repeat = true) {
+  texture.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  texture.wrapS = texture.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = true;
+  texture.anisotropy = anisotropy;
+  return texture;
+}
+function canvas(n) {
+  const c = document.createElement('canvas');
+  c.width = c.height = n;
+  return c.getContext('2d', {willReadFrequently: true});
+}
+function image(name, bytes, n, color = false) {
+  const ctx = canvas(n);
+  ctx.putImageData(new ImageData(bytes, n, n), 0, 0);
+  const texture = configure(new THREE.CanvasTexture(ctx.canvas), color);
+  texture.name = name;
+  return texture;
+}
+
+// Canvas rows point down. With flipY=true, +V on the surface points up,
+// so the second tangent component is +dH/dRow. The 1/8 Sobel scale gives
+// unit slope for a one-unit ramp. Sample across both edges of the repeat.
+export function sobelNormals(height, w, h, intensity = 1, flipY = true) {
+  const rgb = new Uint8ClampedArray(w*h*4);
+  const s = intensity / 8;
+  for (let y=0, i=0; y<h; y++) {
+    const a = (y ? y-1 : h-1)*w, b = y*w, c = (y+1===h ? 0 : y+1)*w;
+    for (let x=0; x<w; x++, i+=4) {
+      const l = x ? x-1 : w-1, r = x+1===w ? 0 : x+1;
+      const tl=height[a+l], tr=height[a+r], bl=height[c+l], br=height[c+r];
+      const nx = s*(tl+bl-tr-br+2*(height[b+l]-height[b+r]));
+      const ny = s*(bl+br-tl-tr+2*(height[c+x]-height[a+x]))*(flipY ? 1 : -1);
+      const k = 127.5 / Math.sqrt(1+nx*nx+ny*ny);
+      rgb[i]=127.5+nx*k; rgb[i+1]=127.5+ny*k; rgb[i+2]=127.5+k; rgb[i+3]=255;
+    }
+  }
+  return rgb;
+}
+
+function seeded(seed) {
+  return () => (seed = (Math.imul(1664525,seed)+1013904223)>>>0) / 4294967296;
+}
+
+// Lattice periods are integers. Domain warps also tile, including derivatives.
+function field(seed) {
+  const table = Float32Array.from({length:65536}, seeded(seed));
+  return (u,v,n,m=n) => {
+    const x=u*n, y=v*m, i=Math.floor(x), j=Math.floor(y);
+    const l=i<0 || i>=n ? ((i%n)+n)%n : i, a=j<0 || j>=m ? ((j%m)+m)%m : j;
+    const r=l+1===n ? 0 : l+1, b=a+1===m ? 0 : a+1;
+    let s=x-i, t=y-j;
+    s*=s*(3-2*s); t*=t*(3-2*t);
+    return (1-t)*((1-s)*table[256*a+l]+s*table[256*a+r])
+          + t*((1-s)*table[256*b+l]+s*table[256*b+r]);
+  };
+}
+const clamp = x => Math.min(1,Math.max(0,x));
+const pixels = n => new Uint8ClampedArray(4*n*n);
+const TAU = 2*Math.PI;
+
+// One height field and one linear occlusion/roughness/metalness image.
+// Dielectrics use the scalar zero and need no extra metalness sampler.
+// These are local cavities, sampled on UV0 along with the recesses.
+function layers(name, base, height, orm, strength, ao=true, mixed=false) {
+  const packed = image(name+' • ORM',orm,Math.sqrt(orm.length/4));
+  const size = Math.sqrt(height.length);
+  const normalMap = image(name+' • relief',sobelNormals(height,size,size,strength),size);
+  for (const t of [normalMap,packed]) {
+    t.repeat.copy(base.repeat);
+    t.wrapS=base.wrapS; t.wrapT=base.wrapT;
+  }
+  return {map:base, normalMap, roughnessMap:packed, roughness:1,
+    metalness:mixed ? 1 : 0, metalnessMap:mixed ? packed : null, aoMap:ao ? packed : null};
+}
+
+function stone(kind) {
+  const marble = kind==='marble' || kind==='paving';
+  const granite = kind==='granite';
+  const rock = kind==='outcrop', paving=kind==='paving';
+  const jointed = !rock && !paving;
+  const n = paving ? 1536 : marble ? 1024 : rock ? 768 : 512;
+  const noise=field(rock ? 2127 : granite ? 726 : marble ? 419 : 85);
+  const random=seeded(91324);
+  // Full resolution for veining. Polish varies slowly and grout is
+  // evaluated in metres in the paving shaders, so only sample the centre
+  // of each 3x3 block for the polish maps.
+  const size = paving ? n/3 : n;
+  const rgb=pixels(n), orm=pixels(size), h=new Float32Array(size*size);
+  // Use the same joint profile for colour, depth, occlusion and finish.
+  const pitch = 2;
+  function edge(x) { return Math.abs(x-Math.round(x)); }
+  for (let y=0,k=0;y<n;y++) for(let x=0;x<n;x++,k++) {
+    const i=k*4, u=(x+.5)/n, v=(y+.5)/n;
+    const d=jointed ? Math.min(edge(u*pitch),.5*edge(v*pitch*2)) : 1;
+    const gap=clamp(1.45-d*385), bevel=clamp(1-d*130);
+    const unit=jointed ? noise(Math.floor(u*pitch)/pitch,Math.floor(v*pitch*2)/(pitch*2),pitch,2*pitch)-.5 : 0;
+    const dust=random()-.5, cloud=noise(u,v,6)-.5;
+    let r,g,b,height,rough,cavity=0;
+    if (marble) {
+      // Two calcite fronts share a folded path. A secondary branch separates
+      // from the first, thins, and fades within the mineral cloud.
+      const warp=cloud*.29+.087*(noise(u,v,17)-.5)+.029*(noise(u,v,53)-.5)+.009*(noise(u,v,157)-.5);
+      const path=u+v+warp, bend=v-warp*.54;
+      const flow=noise(path,bend,5,3)-.49;
+      const branch=noise(u,v,8,4);
+      const t=flow/(.013+.028*branch);
+      const fork=(flow+.33*Math.max(0,branch-.32))/.017;
+      const vein=.78*(.36+branch)*(.52+noise(u,v,92))*(31/(1+t*t)+12/(1+.045*t*t)+21*branch/(1+fork*fork));
+      const tone=242+cloud*16+unit*13-vein+dust*7;
+      r=tone-2; g=tone; b=tone+1+vein*.064;
+      // Mineral lines are flush. Only the lap of the polishing wheel, fine
+      // abrasions and the rolled edges contribute to the normal.
+      const lap=noise(u,v,9,184)-.5;
+      height=.019*lap+.012*dust+.026*cloud;
+      rough=.171+.054*lap+.025*dust+.014*cloud;
+    } else if (rock) {
+      const fold=noise(u+.16*cloud,v,9,6);
+      const seam=noise(u-v+.26*fold,v,17,13)+.12*(noise(u,v,79)-.5)-.52;
+      const split=1/(1+seam*seam*1150);
+      const grit=noise(u,v,188)-.5, mica=random()**8;
+      const tone=218+28*cloud+21*(fold-.5)+33*grit+24*dust+16*mica-39*split;
+      r=tone+6; g=tone; b=tone-8+10*grit;
+      height=2.8*fold+.49*(noise(u,v,43)-.5)+.21*grit+.107*dust-.57*split;
+      rough=.88+.05*grit+.043*dust+.04*split-.05*mica;
+      cavity=.22*split;
+    } else if (granite) {
+      // Interlocking pale feldspar, translucent quartz and dark biotite.
+      const feldspar=clamp((noise(u+.06*cloud,v,78,104)-.65)*7);
+      const quartz=clamp((noise(u,v,189)-.66)*6);
+      const mica=clamp((.26-noise(u,v,225,201))*7);
+      const crystal=.65*feldspar+.58*quartz-.52*mica;
+      const tone=133+31*cloud+68*crystal+36*dust;
+      r=tone+5*feldspar; g=tone; b=tone+3-8*feldspar;
+      height=.043*crystal+.024*dust;
+      rough=.34-.10*quartz-.044*feldspar+.056*mica+.05*dust;
+    } else {
+      const bed=noise(u+.15*cloud,v+.031*cloud,6,56)-.5;
+      const pore=clamp((noise(u,v,183)-.73)*5+ dust*.48);
+      const tone=244+16*cloud+16*bed+unit*17+dust*11-33*pore;
+      r=tone+3; g=tone; b=tone-6-4*bed;
+      height=.11*bed+.04*dust-.21*pore;
+      rough=.861+.056*bed+.044*dust+.067*pore;
+      cavity=.12*pore;
+    }
+    const tint=1-(marble ? .32 : .26)*gap-.056*bevel;
+    rgb[i]=tint*r; rgb[i+1]=tint*g; rgb[i+2]=tint*b; rgb[i+3]=255;
+    if(paving && (x%3!==1 || y%3!==1)) continue;
+    const dst=paving ? ((y-1)*size+x-1)/3 : k;
+    h[dst]=height-.39*bevel-.1*gap;
+    orm[4*dst]=255*(1-cavity-.19*gap-.047*bevel);
+    orm[4*dst+1]=255*(rough+(marble ? .68-rough : .93-rough)*gap);
+    orm[4*dst+3]=255;
+  }
+  const base=image(kind,rgb,n,true);
+  if(paving) base.repeat.setScalar(1/8);
+  return layers(kind,base,h,orm,rock?1.65:1,!paving);
+}
+
+// Keep the existing artwork and every row/atlas UV. The actual laid threads
+// define the metal boundary. Never use an independently generated stencil.
+function cloth(kind, map) {
+  const gold=kind==='brocade', silk=kind==='silk';
+  const n=gold?2048:silk?1024:512, ctx=canvas(n);
+  ctx.drawImage(map.image,0,0,n,n);
+  const src=ctx.getImageData(0,0,n,n).data;
+  // Resolve the metal mask at full atlas resolution. Box filter the
+  // embroidery height before Sobel so subpixel fibres do not sparkle.
+  const size=gold ? n/2 : n;
+  const orm=pixels(n), h=new Float32Array(size*size);
+  const random=seeded(721);
+  for(let y=0,k=0;y<n;y++) for(let x=0;x<n;x++,k++) {
+    const i=k*4, fiber=random()-.5;
+    const rib=((x+y)&1) ? ((x+y)&2 ? -1 : 1) : 0, weft=(y%4<2?1:-1)*(x%2?1:-1);
+    if(gold) {
+      const mask=clamp((src[i]-34)/95)*src[i+3]/255;
+      const winding=.068*rib+.062*fiber;
+      h[(y>>1)*size+(x>>1)]+=.25*(mask*(.51+winding)+.022*weft);
+      orm[i]=255;
+      orm[i+1]=255*(.92+mask*(.285+.35*winding-.92));
+      orm[i+2]=255*.987*mask;
+    } else if(silk) {
+      const motif=clamp((src[i]-72)/155);
+      h[k]=.27*motif+.034*rib+.033*fiber;
+      orm[i]=255; orm[i+1]=255*(.922-.033*motif+.023*fiber+.01*rib);
+    } else {
+      const nap=Math.sin(TAU*y/8)*(.55+.23*weft)+.25*rib+.38*fiber;
+      h[k]=.084*nap+.028*weft+.041*src[i+1]/255;
+      orm[i]=255; orm[i+1]=255*(.935+.023*nap+.01*fiber);
+    }
+    orm[i+3]=255;
+  }
+  return layers(kind,map,h,orm,gold?1.55:1.45,false,gold);
+}
+
+function brushed() {
+  const n=256, orm=pixels(n), random=seeded(683);
+  for(let y=0,i=0;y<n;y++) {
+    const pass=.88+.17*random();
+    for(let x=0;x<n;x++,i+=4) {
+      orm[i]=orm[i+2]=orm[i+3]=255;
+      orm[i+1]=255*(pass+.072*(random()-.5));
+    }
+  }
+  return image('Drawn metal • ORM',orm,n);
+}
+
+// A clone changes only the sampling transform. Identical source, wrapping
+// and filters let Three share the GPU storage between different UV scales.
+function slab() {
+  const set = {...surface('paving')};
+  for (const k of ['map','normalMap','roughnessMap']) {
+    set[k]=set[k].clone();
+    set[k].repeat.setScalar(1);
+  }
+  return set;
+}
+
+export function surface(kind, artwork) {
+  const key=artwork||kind;
+  if (!cache.has(key)) cache.set(key, artwork ? cloth(kind,artwork) : kind==='slab' ? slab() : stone(kind));
+  return cache.get(key);
+}
+export function metal(roughness=.28, metalness=.93, intensity=.95) {
+  if (!cache.has('brushed')) cache.set('brushed',brushed());
+  return {...reflection(intensity), roughness:roughness/.96, metalness, roughnessMap:cache.get('brushed')};
+}
+
+// r187 reads each channel of the same ORM texture with a separate lookup.
+// Reuse its G sample for R/B on the same UV set. Standard material slots
+// stay intact for GLTFExporter. Preserve wind, bloom and projected UV hooks.
+export function shareFinishSamples(scene) {
+  const chunks=THREE.ShaderChunk;
+  const ao=chunks.aomap_fragment.replace('texture2D( aoMap, vAoMapUv )','texelRoughness');
+  const metal=chunks.metalnessmap_fragment.replace('texture2D( metalnessMap, vMetalnessMapUv )','texelRoughness');
+  const done=new Set();
+  scene.traverse(({material:m})=>{
+    if (!m?.roughnessMap || done.has(m)) return;
+    const occlusion=m.aoMap===m.roughnessMap, mixed=m.metalnessMap===m.roughnessMap;
+    if (!occlusion && !mixed) return;
+    done.add(m);
+    const compile=m.onBeforeCompile;
+    const key=m.customProgramCacheKey()+'-orm-'+Number(occlusion)+Number(mixed);
+    m.customProgramCacheKey=()=>key;
+    m.onBeforeCompile=function(shader,renderer) {
+      compile.call(this,shader,renderer);
+      if (!shader.fragmentShader.includes('#include <roughnessmap_fragment>')) return;
+      if (occlusion) shader.fragmentShader=shader.fragmentShader.replace('#include <aomap_fragment>',ao);
+      if (mixed) shader.fragmentShader=shader.fragmentShader.replace('#include <metalnessmap_fragment>',metal);
+    };
+  });
+}

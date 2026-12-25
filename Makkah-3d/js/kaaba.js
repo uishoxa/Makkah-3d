@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { configure, surface, metal as brushedMetal, setCourtyardProbe } from './textures.js';
 import { finishInstances } from './instances.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -28,9 +29,7 @@ function canvas2d(size = SIZE) {
 function texture(ctx, name, color = true) {
   const t = new THREE.CanvasTexture(ctx.canvas);
   t.name = name;
-  t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 4;
+  configure(t, color);
   return t;
 }
 
@@ -84,19 +83,17 @@ function weaveMaps() {
   }
   const image = ctx.getImageData(0,0,SIZE,SIZE), pixels = image.data;
   const rand = randomSource(721);
-  // Red is height, green modulates the nominal .78 roughness. Packing the
-  // channels avoids a second 2K GPU allocation for the same UV transform.
+  // Keep the exact jacquard lettering and chevrons. The thread tint
+  // supplies the fibre direction to the shared silk relief generator.
   for (let y = 0, k = 0; y < SIZE; y++) {
     for (let x = 0; x < SIZE; x++, k += 4) {
-      const b = pixels[k];
-      const thread = (((x + y) & 3) < 2 ? 9 : -9) + (rand() - .5) * 19;
-      pixels[k] = b + thread;
-      pixels[k+1] = 255 - b * .43 + thread * .36;
-      pixels[k+2] = 128 + thread;
+      const thread = (((x+y)&3)<2 ? 9 : -9) + (rand()-.5)*19;
+      const tone = 72 + .82*(pixels[k]+thread);
+      pixels[k]=tone; pixels[k+1]=tone; pixels[k+2]=tone+3;
     }
   }
   ctx.putImageData(image,0,0);
-  const map = texture(ctx, 'Kiswah • warp relief R / roughness G', false);
+  const map = texture(ctx, 'Kiswah • woven silk');
   map.repeat.setScalar(1 / 1.84);
   return map;
 }
@@ -302,76 +299,43 @@ function courtyardProbe() {
   return t;
 }
 
-function stoneMap(granite = false) {
-  const ctx = canvas2d(1024);
-  const rand = randomSource(531);
-  const img = ctx.createImageData(1024,1024);
-  for (let j=0,k=0;j<1024;j++) {
-    for (let i=0;i<1024;i++) {
-      const x = i*TAU/1024, y = j*TAU/1024;
-      const cloud = sin(3*x+2*y+sin(6*y)) + .48*cos(9*x-6*y) + .18*sin(35*x+12*y);
-      const t = sin(3*x+4*y+cloud+rand()*.08);
-      const base = granite ? 32 + rand()**5*98 : 220 + 6*cloud - 32/(1+1700*t*t) + rand()*15;
-      img.data[k++] = base + (granite ? -3 : 4);
-      img.data[k++] = base;
-      img.data[k++] = base + (granite ? 2 : -6);
-      img.data[k++] = 255;
-    }
-  }
-  ctx.putImageData(img,0,0);
-  return texture(ctx,granite ? 'Granite fleck' : 'Veined white marble');
-}
-
 function materials() {
   const envMap = courtyardProbe();
+  setCourtyardProbe(envMap);
+  // Derive the silk finish from the original hand-authored jacquard.
   const weave = weaveMaps();
+  const cloth = surface('silk', weave);
   const silk = new THREE.MeshPhysicalMaterial({
-    name: 'Kiswah • charcoal silk', color: 0x0b0b0e, roughness: .78, bumpMap: weave,
-    roughnessMap: weave, bumpScale: .51, envMap, envMapIntensity:.19, sheen: .34, sheenColor: 0x5c6070,
-    sheenRoughness: .56, side: THREE.DoubleSide
+    name:'Kiswah • charcoal silk', color:0x222329, ...cloth,
+    envMap, envMapIntensity:.18, sheen:.29, sheenColor:0x5c6070,
+    sheenRoughness:.6, side:THREE.DoubleSide
   });
-  silk.onBeforeCompile = shader => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
-      #include <map_fragment>
-      float warp = texture2D(bumpMap, vBumpMapUv).r;
-      diffuseColor.rgb *= .58 + 2.65 * warp;
-    `);
-  };
   function brocade(map) {
     const mat = new THREE.MeshStandardMaterial({
-      name: map.name, map, bumpMap: map, bumpScale: .32, metalness: .92, roughness: .24,
-      envMap, envMapIntensity: .81, side: THREE.DoubleSide, alphaTest: .34
+      name:map.name, ...surface('brocade',map), envMap, envMapIntensity:1.02,
+      side:THREE.DoubleSide, alphaTest:.34
     });
-    // Filter thread coverage continuously, preserving metallic highlights
-    // at a distance while keeping the cloth between stitches dielectric.
+    // Suppress filtered metal coverage on the black backing, even when a
+    // distant mip contains both yarn and thread. Keep the existing mask UVs.
     mat.onBeforeCompile = shader => {
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <map_fragment>', `
-          #include <map_fragment>
-          float thread = smoothstep(.006, .17, diffuseColor.r);
-          diffuseColor.rgb *= 1. + .47 * thread;
-        `)
         .replace('#include <metalnessmap_fragment>', `
           #include <metalnessmap_fragment>
-          metalnessFactor *= thread;
-        `)
-        .replace('#include <roughnessmap_fragment>', `
-          #include <roughnessmap_fragment>
-          roughnessFactor = mix(.79, roughnessFactor, thread);
+          metalnessFactor *= smoothstep(.006, .065, diffuseColor.r);
+          diffuseColor.rgb *= 1. + .36 * metalnessFactor;
         `);
     };
     return mat;
   }
-  const metal = (color,roughness = .24,metalness = .92) =>
-    new THREE.MeshStandardMaterial({color,metalness,roughness,envMap,envMapIntensity:.73});
-  const marble = stoneMap(), granite = stoneMap(true);
+  const metal = (color,roughness=.24,metalness=.92) =>
+    new THREE.MeshStandardMaterial({color,...brushedMetal(roughness,metalness,.82)});
   return {
     silk, embroidery: brocade(ornamentMap()), sitara: brocade(curtainMap()),
     gold: metal(0xedb450,.186), brass: metal(0xb97a37,.33), line: metal(0x805129,.39),
     silver: metal(0xe3ecff,.115,.98), bronze: metal(0x57351c,.39),
-    stone: metal(0x16151a,.23,.19), recess: new THREE.MeshStandardMaterial({color:0x080709}),
-    marble: new THREE.MeshStandardMaterial({map:marble,bumpMap:marble,bumpScale:.065,roughness:.31}),
-    granite: new THREE.MeshStandardMaterial({map:granite,bumpMap:granite,bumpScale:.14,roughness:.26}),
+    stone: new THREE.MeshStandardMaterial({color:0x16151a,roughness:.23,envMap,envMapIntensity:.28}), recess: new THREE.MeshStandardMaterial({color:0x080709}),
+    marble: new THREE.MeshStandardMaterial({...surface('slab'),envMap,envMapIntensity:.135}),
+    granite: new THREE.MeshStandardMaterial({...surface('granite'),color:0x656166,envMap,envMapIntensity:.24}),
     joint: new THREE.MeshStandardMaterial({color:0x80776c,roughness:.65}),
     glass: new THREE.MeshPhysicalMaterial({
       color:0xcadbdc,roughness:.075,envMap,envMapIntensity:1.8,transparent:true,

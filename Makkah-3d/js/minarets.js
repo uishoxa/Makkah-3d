@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { configure, surface, metal } from './textures.js';
 import { finishInstances } from './instances.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildExpansionHalls } from './halls.js';
@@ -102,46 +103,8 @@ function texture(size, draw) {
   canvas.width = canvas.height = size;
   draw(canvas.getContext('2d'), size);
   const map = new THREE.CanvasTexture(canvas);
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 4;
+  configure(map);
   return map;
-}
-
-function breccia() {
-  return texture(1024, (ctx,n) => {
-    let seed=472;
-    function random() {
-      seed=(1664525*seed+1013904223)>>>0;
-      return seed/4294967296;
-    }
-    const field=Float32Array.from({length:256*256},random);
-    function noise(x,y) {
-      const i=Math.floor(x), j=Math.floor(y);
-      let u=x-i,v=y-j;
-      u=u*u*(3-2*u);
-      v=v*v*(3-2*v);
-      const a=(i&255), b=(i+1)&255, c=(j&255)*256, d=((j+1)&255)*256;
-      return (field[c+a]*(1-u)+field[c+b]*u)*(1-v)+(field[d+a]*(1-u)+field[d+b]*u)*v;
-    }
-    const image=ctx.createImageData(n,n);
-    for (let j=0,k=0;j<n;j++) for (let i=0;i<n;i++) {
-      const x=i/n, y=j/n;
-      const striation=noise(8*x,10*y)+.44*noise(x*24,y*28)+.18*noise(x*70,y*80);
-      const v=noise(21*x+striation*3,18*y-striation*4);
-      const crystal=noise(92*x+striation*4,96*y-striation*6);
-      const vein=1/(1+1700*(v-.53)**2);
-      const tone=62+50*v+36*crystal+64*vein+36*(random()-.5);
-      image.data[k++]=tone*.971;
-      image.data[k++]=tone;
-      image.data[k++]=tone*1.018;
-      image.data[k++]=255;
-    }
-    ctx.putImageData(image,0,0);
-    ctx.fillStyle='rgba(22,20,18,.42)';
-    for(let i=0;i<n;i+=256) ctx.fillRect(0,i,n,2);
-    for(let i=0;i<n;i+=512) ctx.fillRect(i,0,2,n);
-  });
 }
 
 function arabesque(kind) {
@@ -210,13 +173,13 @@ function medallion() {
 }
 
 function materials(scene,riwaq) {
-  const marble=riwaq.root.getObjectByName('Marble piers and capitals').material;
+  const marble=surface('marble'), limestone=surface('limestone');
   let envMap;
   scene.getObjectByName('Kaaba precinct').traverse(o=>{
     if (!envMap && o.material?.envMap) envMap=o.material.envMap;
   });
   const standard=(color,options={})=>new THREE.MeshStandardMaterial({color,roughness:.54,...options});
-  const dark=breccia(), jade=arabesque('jade'), carving=arabesque('relief');
+  const jade=arabesque('jade'), carving=arabesque('relief');
   const panes=texture(512,(ctx,n)=>{
     const sky=ctx.createLinearGradient(0,0,n,n);
     sky.addColorStop(0,'#32688c');
@@ -231,20 +194,20 @@ function materials(scene,riwaq) {
       ctx.fillRect(i+5,0,2,n); ctx.fillRect(0,i+5,n,2);
     }
   });
-  const stone=standard(0xfbf7f0,{map:marble.map,bumpMap:marble.map,bumpScale:.065});
+  const stone=standard(0xfbf7f0,marble);
   return {
-    sand:standard(0xe8dcc4,{bumpMap:marble.map,bumpScale:.028}),
-    roof:standard(0xe7d9bc,{map:marble.map,roughness:.72}),
-    roofGlass:standard(0xc3e2fa,{map:panes,envMap,roughness:.22,metalness:.24,envMapIntensity:.49}),
+    sand:standard(0xe8dcc4,limestone),
+    roof:standard(0xe7d9bc,limestone),
+    roofGlass:standard(0xc3e2fa,{map:panes,envMap,roughness:.16,metalness:0,envMapIntensity:.49}),
     zinc:standard(0x8e9aa2,{roughness:.41,side:THREE.DoubleSide,metalness:.31,envMap}),
     copper:standard(0xb55738,{roughness:.48,metalness:.36,envMap,envMapIntensity:.57}),
-    stone, trim:standard(0xfff9ec), shade:standard(0xb9ae9d),
-    ablaq:standard(0x878580,{map:marble.map}),
-    grey:standard(0x96b3d0,{map:dark,bumpMap:dark,bumpScale:.064,roughness:.34,envMap,envMapIntensity:.25}),
-    black:standard(0x242426,{map:marble.map,roughness:.21,envMap,envMapIntensity:.38}),
+    stone, trim:standard(0xfff9ec,limestone), shade:standard(0xb9ae9d,limestone),
+    ablaq:standard(0x878580,limestone),
+    grey:standard(0x96b3d0,{...surface('granite'),envMap,envMapIntensity:.25}),
+    black:standard(0x454448,{...surface('granite'),envMap,envMapIntensity:.23}),
     carved:standard(0xfffcf1,{map:carving,bumpMap:carving,bumpScale:.32}),
     jade:standard(0xf5ffff,{map:jade,bumpMap:jade,bumpScale:.13,envMap,envMapIntensity:.33,roughness:.21}),
-    gold:standard(0xffc352,{metalness:.92,roughness:.22,envMap,envMapIntensity:1.24}),
+    gold:standard(0xffc352,metal(.24,.96,1.24)),
     screen:standard(0xe7bd80,{map:arabesque('screen'),metalness:.58,envMap,alphaTest:.5,side:THREE.DoubleSide}),
     roundel:standard(0xffffff,{map:medallion(),alphaTest:.5,roughness:.31}),
     glass:standard(0x101b23,{envMap,envMapIntensity:.22,roughness:.2}),

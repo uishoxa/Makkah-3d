@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sobelNormals } from './textures.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 
 // Blender 4.3 ignores EXT_materials_bump. Preserve the original height
@@ -11,26 +12,10 @@ function reliefNormals(heightMap) {
   const ctx = canvas.getContext('2d', {willReadFrequently: true});
   ctx.drawImage(heightMap.image, 0, 0);
   const pixels = ctx.getImageData(0, 0, w, h).data;
-  const result = ctx.createImageData(w, h);
-  const wrapX = heightMap.wrapS === THREE.RepeatWrapping;
-  const wrapY = heightMap.wrapT === THREE.RepeatWrapping;
-  for (let y = 0; y < h; y++) {
-    const top = (y ? y - 1 : wrapY ? h - 1 : 0) * w;
-    const bottom = (y < h - 1 ? y + 1 : wrapY ? 0 : h - 1) * w;
-    for (let x = 0; x < w; x++) {
-      const left = x ? x - 1 : wrapX ? w - 1 : 0;
-      const right = x < w - 1 ? x + 1 : wrapX ? 0 : w - 1;
-      const dx = (pixels[4*(y*w+left)] - pixels[4*(y*w+right)]) / 255;
-      const dy = (pixels[4*(bottom+x)] - pixels[4*(top+x)]) / 255;
-      const scale = 127.5 / Math.sqrt(1 + dx*dx + dy*dy);
-      const i = 4 * (y*w+x);
-      result.data[i] = 127.5 + dx*scale;
-      result.data[i+1] = 127.5 + dy*scale;
-      result.data[i+2] = 127.5 + scale;
-      result.data[i+3] = 255;
-    }
-  }
-  ctx.putImageData(result, 0, 0);
+  const heightField = new Float32Array(w*h);
+  for (let i=0; i<heightField.length; i++) heightField[i]=pixels[4*i]/255;
+  const rgb = sobelNormals(heightField,w,h,2,heightMap.flipY);
+  ctx.putImageData(new ImageData(rgb,w,h),0,0);
   const normal = new THREE.CanvasTexture(canvas);
   normal.wrapS = heightMap.wrapS;
   normal.wrapT = heightMap.wrapT;
@@ -46,25 +31,27 @@ function bakingMaterial(source, normals) {
   if (source.isShaderMaterial) {
     const stone = source.uniforms.rockMap?.value;
     if (!stone) return null;
-    const map = stone.clone();
-    map.repeat.setScalar(4.5 * .134); // Mas'a deck UVs are in 4.5 m units
-    map.rotation = -Math.atan2(.6, .8);
-    return new THREE.MeshStandardMaterial({name: 'Mas’a marble', map, roughness: .28});
-  }
-  if (source.isMeshMatcapMaterial) {
-    // Matcaps encode view-space highlights. Sample the metal's midtone
-    // instead of projecting the studio reflection onto the model's UVs.
-    const image = source.matcap.image;
-    const [r,g,b] = image.getContext('2d').getImageData(image.width/2, image.height/4, 1, 1).data;
-    const color = new THREE.Color().setRGB(r/255, g/255, b/255, THREE.SRGBColorSpace);
+    function floorLayer(texture) {
+      const map = texture.clone();
+      map.repeat.setScalar(4.5 * .134); // Mas'a deck UVs are in 4.5 m units
+      map.rotation = -Math.atan2(.6, .8);
+      return map;
+    }
+    const packed = floorLayer(source.uniforms.finishMap.value);
     return new THREE.MeshStandardMaterial({
-      color: source.vertexColors ? source.color : color, vertexColors: source.vertexColors,
-      roughness: .24, metalness: .9
+      name: 'Mas’a marble', map: floorLayer(stone), roughness: 1,
+      normalMap: floorLayer(source.uniforms.polishMap.value),
+      roughnessMap: packed, metalnessMap: packed, metalness: 0
     });
   }
   // Standard/physical clones retain the original canvas maps, UV transforms,
   // alpha masks, roughness and metallic factors without WebGL shader hooks.
   const material = source.clone();
+  // Pass the same packed image in both slots. Otherwise GLTFExporter
+  // repacks it for each material even when metalness is a scalar zero.
+  if (material.roughnessMap?.name.endsWith(' • ORM')) {
+    material.metalnessMap = material.roughnessMap;
+  }
   const height = material.bumpMap;
   if (height?.isCanvasTexture && height !== material.map && !material.normalMap) {
     if (!normals.has(height)) normals.set(height, reliefNormals(height));

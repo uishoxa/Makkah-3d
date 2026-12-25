@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { configure, metal, surface as finishSet } from './textures.js';
 import { finishInstances } from './instances.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PLAN } from './world.js';
@@ -19,9 +20,7 @@ function texture(w,h,paint,data=false) {
   canvas.width=w; canvas.height=h;
   paint(canvas.getContext('2d'),w,h);
   const map=new THREE.CanvasTexture(canvas);
-  map.wrapS=map.wrapT=THREE.RepeatWrapping;
-  if(!data) map.colorSpace=THREE.SRGBColorSpace;
-  map.anisotropy=4;
+  configure(map,!data);
   return map;
 }
 
@@ -126,7 +125,7 @@ function clockFace() {
 function finishes(scene,riwaq) {
   let envMap;
   scene.getObjectByName('Kaaba precinct').traverse(o=>{envMap ??= o.material?.envMap;});
-  const marble=riwaq.root.getObjectByName('Marble piers and capitals').material.map;
+  const marble=finishSet('marble');
   const pattern=plaster(), mesh=lattice();
   const trim=texture(512,128,(c,w,h)=>{
     c.fillStyle='#c8b299';c.fillRect(0,0,w,h);
@@ -154,17 +153,43 @@ function finishes(scene,riwaq) {
       c.beginPath();c.arc(32+i*64,32+j*64,13,0,TAU);c.fillStyle='#eedcc4';c.fill();
     }
   });
+  // Dark trim and marble share the same vertex-coloured batches. Select
+  // the granite by the existing dark tint without splitting draw calls.
+  const block=solid({...marble,emissive:0x27221f});
+  const trimStone=finishSet('granite');
+  block.onBeforeCompile=shader=>{
+    shader.uniforms.trimBase={value:trimStone.map};
+    shader.uniforms.trimNormal={value:trimStone.normalMap};
+    shader.uniforms.trimORM={value:trimStone.roughnessMap};
+    shader.fragmentShader='uniform sampler2D trimBase,trimNormal,trimORM;\n'+shader.fragmentShader
+      .replace('#include <map_fragment>',`
+        bool isTrim=max(vColor.r,max(vColor.g,vColor.b))<.045;
+        vec2 dxUv=dFdx(vMapUv),dyUv=dFdy(vMapUv);
+        vec3 tileNormal;
+        vec3 finish;
+        if(isTrim){
+          diffuseColor.rgb*=textureGrad(trimBase,vMapUv,dxUv,dyUv).rgb*2.25;
+          tileNormal=textureGrad(trimNormal,vMapUv,dxUv,dyUv).xyz;
+          finish=textureGrad(trimORM,vMapUv,dxUv,dyUv).rgb;
+          totalEmissiveRadiance*=.26;
+        }else{
+          diffuseColor.rgb*=textureGrad(map,vMapUv,dxUv,dyUv).rgb;
+          tileNormal=textureGrad(normalMap,vMapUv,dxUv,dyUv).xyz;
+          finish=textureGrad(roughnessMap,vMapUv,dxUv,dyUv).rgb;
+        }`)
+      .replace('#include <normal_fragment_maps>','normal=normalize(tbn*(tileNormal*2.-1.));')
+      .replace('#include <roughnessmap_fragment>','float roughnessFactor=finish.g;')
+      .replace('#include <aomap_fragment>','reflectedLight.indirectDiffuse*=finish.r;');
+  };
   return {
-    block:solid({map:marble,emissive:0x302923}),
-    metal:new THREE.MeshMatcapMaterial({matcap:riwaq.root.getObjectByName("Mas'a").material.matcap,
-      vertexColors:true,toneMapped:false}),
+    block, metal:solid(metal(.25,.93,1.06)),
     coffer:solid({map:pattern,bumpMap:pattern,bumpScale:.19,emissiveMap:pattern,emissive:0x95836e}),
     pane:lit({map:mesh}), fret:solid({map:diamonds,bumpMap:diamonds,bumpScale:.12}),
     band:solid({map:inscription(),side:THREE.BackSide,emissive:0x412604}),
     dial:lit({map:clockFace()}), relief:solid({map:trim,bumpMap:trim,bumpScale:.32}),
     light:lit({}), tube:solid({emissive:0x00ff58,emissiveIntensity:2,toneMapped:false}),
     glow:lit({map:halo,transparent:true,opacity:.46,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,forceSinglePass:true}),
-    glass:solid({color:0xc2ecf6,envMap,roughness:.12,metalness:.27,transparent:true,opacity:.13,
+    glass:solid({color:0xc2ecf6,envMap,roughness:.12,metalness:0,transparent:true,opacity:.13,
       side:THREE.DoubleSide,depthWrite:false,forceSinglePass:true}),
   };
 }
@@ -238,9 +263,11 @@ function surface(pos,uv,idx) {
 // cannot compete for depth with the surface carrying them.
 const inlayOffset = {polygonOffset:true, polygonOffsetFactor:-1, polygonOffsetUnits:-1};
 function paving(world,m) {
+  const marble=world.walkableFloors[0].material;
   return new THREE.ShaderMaterial({
     ...inlayOffset,
-    uniforms:{rockMap:{value:world.walkableFloors[0].material.map}, screenMap:{value:m.pane.map}},
+    uniforms:{rockMap:{value:marble.map}, screenMap:{value:m.pane.map},
+      finishMap:{value:marble.roughnessMap}, polishMap:{value:marble.normalMap}},
     vertexShader:`
       varying vec3 point, eye;
       void main(){
@@ -249,7 +276,7 @@ function paving(world,m) {
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
       }`,
     fragmentShader:`
-      uniform sampler2D rockMap, screenMap;
+      uniform sampler2D rockMap, screenMap, finishMap, polishMap;
       varying vec3 point, eye;
       float stripe(float d,float r,float footprint) {
         float aa=max(.0001,footprint);
@@ -280,7 +307,16 @@ function paving(world,m) {
         vec3 stone=plate*vec3(.54,.53,.51)*(.96+.08*variation)*(1.-.46*joint)*(1.-ao);
         stone=mix(stone,plate*.044,inlay);
         vec3 ray=(point-eye)/max(.16,eye.y-point.y);
-        float blur=clamp(.12*length(ray.xz),.08,1.);
+        // Reuse the filtered joint mask in the finish and the analytic
+        // reflection lobe. The polish normal follows the rotated slab UVs.
+        float rough=mix(texture2D(finishMap,uv).g,.68,joint);
+        vec2 offset=mod(p+vec2(.75,.55),vec2(1.5,1.1))-vec2(.75,.55);
+        vec2 lip=smoothstep(.002,.006,abs(offset))*(1.-smoothstep(.006,.014,abs(offset)));
+        vec2 tilt=mat2(.8,-.6,.6,.8)*(texture2D(polishMap,uv).rg*2.-1.);
+        tilt-=.075*sign(offset)*lip*(1.-smoothstep(.005,.026,span));
+        stone*=1.+dot(tilt,vec2(-.33,.48));
+        ray.xz+=2.*tilt;
+        float blur=clamp(.12*length(ray.xz)+1.6*(rough-.155),.08,1.);
         float dx=11.-p.y;
         float sx=p.x+.55*dx;
         float win=repeatAt(sx,3.);
@@ -303,7 +339,7 @@ function paving(world,m) {
         bounce+=vec3(-.05,.115,.033)*run(p.x)*(1.-smoothstep(7.,12.,abs(p.y)));
         float pool=min(length(reflected-vec2(-121.,0.)),length(reflected-vec2(256.,0.)));
         bounce+=vec3(.53,.33,.12)*exp(-sq((pool-2.)/1.2));
-        gl_FragColor=vec4(stone+stone*sun+bounce*(1.-.4*joint)*(1.-.86*inlay),1.);
+        gl_FragColor=vec4(stone+stone*sun+bounce*(1.15-rough)*(1.-.86*inlay),1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
@@ -528,16 +564,10 @@ function granite() {
     const i=a&255,j=(a+1)&255,k=(b&255)*256,l=((b+1)&255)*256;
     return (1-v)*(field[k+i]*(1-u)+field[k+j]*u)+v*(field[l+i]*(1-u)+field[l+j]*u);
   }
-  const grain=texture(512,512,(c,n)=>{
-    const img=c.createImageData(n,n);
-    for(let j=0;j<n;j++) for(let i=0;i<n;i++) {
-      const vein=abs(noise(i*.058,j*.097)+.17*noise(i*.185,j*.085));
-      const v=193+68*noise(i*.5,j*.5)+121*(random()-.5)-87*max(0,1-vein*10);
-      img.data.set([v,v,v,255],4*(j*n+i));
-    }
-    c.putImageData(img,0,0);
-  },true);
-  const finish=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.93,map:grain,bumpMap:grain,bumpScale:.68});
+  // The original grain pass consumed one sample per 512² texels before
+  // construction. Preserve that exact boulder sequence independently of PBR.
+  for(let i=0;i<512*512;i++) random();
+  const finish=new THREE.MeshStandardMaterial({vertexColors:true,...finishSet('outcrop')});
   function outcrop(root,center,base) {
     const pieces=[];
     function boulder(x,y,z,w,h,d,detail) {
@@ -878,7 +908,7 @@ export function buildMasa(scene,world,riwaq,exterior) {
   const base=exterior.elevation+.048;
   const solid=barriers(root),m=finishes(scene,riwaq);
   const marble=paving(world,m);
-  m.tread=new THREE.MeshStandardMaterial({color:stone,map:m.block.map,roughness:.39});
+  m.tread=new THREE.MeshStandardMaterial({color:stone,...finishSet('marble')});
   const walkableFloors=[];
   function register(name,geometry,material=marble) {
     const mesh=new THREE.Mesh(geometry,material);

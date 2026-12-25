@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { configure, surface, metal } from './textures.js';
 import { finishInstances } from './instances.js';
 
 const { PI, sin, cos, abs, floor, hypot, max, min } = Math;
@@ -26,9 +27,7 @@ function paint(w, h, draw, repeat = false) {
   canvas.height = h;
   draw(canvas.getContext('2d'), w, h);
   const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 4;
-  if (repeat) map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  configure(map,true,repeat);
   return map;
 }
 
@@ -160,12 +159,12 @@ function finishes(scene) {
   const dial=dialMap();
   return {
     sand:standard(0xdbbc97), light:standard(0xf2debf), ochre:standard(0xb48964),
-    granite:standard(0x584a48), bronze:standard(0x78513a,{metalness:.26,envMap,roughness:.46}),
+    granite:standard(0x584a48), bronze:standard(0x916846,metal(.36,.86)),
     dark:standard(0x172e36), pale:standard(0xeeeae2),
-    blue:standard(0x145572,{roughness:.2,metalness:.46,envMap,envMapIntensity:.72}),
-    glass:standard(0xc4edff,{map:glazingMap(false),roughness:.2,metalness:.4,envMap,envMapIntensity:.45}),
-    archGlass:standard(0x196078,{roughness:.15,metalness:.48,envMap,envMapIntensity:.55}),
-    gold:standard(0xffc657,{metalness:.91,roughness:.215,envMap,envMapIntensity:1.15}),
+    blue:standard(0x145572,{roughness:.135,metalness:0,envMap,envMapIntensity:.85}),
+    glass:standard(0xc4edff,{map:glazingMap(false),roughness:.155,metalness:0,envMap,envMapIntensity:.63}),
+    archGlass:standard(0x196078,{roughness:.14,metalness:0,envMap,envMapIntensity:.74}),
+    gold:standard(0xffc657,metal(.245,.97,1.15)),
     jewel:standard(0xeafffd,{map:enamel,roughness:.31,metalness:.35,envMap,envMapIntensity:.39}),
     warm:new THREE.MeshBasicMaterial({color:0xffdf97,toneMapped:false}),
     clock:standard(0xffffff,{map:dial,emissiveMap:dial,emissive:0xfff1d2,emissiveIntensity:.34}),
@@ -291,29 +290,23 @@ function arch(kit,m,x,y,z,w,h,trim=m.light) {
 function abrajFinishes(base) {
   const envMap=base.gold.envMap;
   const material=(color,properties={})=>new THREE.MeshStandardMaterial({color,...properties});
-  const random=generator(98103);
-  const masonry=paint(768,768,(ctx,n)=>{
-    const pixels=ctx.createImageData(n,n);
-    for(let y=0;y<n;y++) for(let x=0;x<n;x++) {
-      const u=x*TAU/n,v=y*TAU/n;
-      const streak=sin(u*4+v*3+.44*sin(8*v)+.13*cos(25*u+17*v));
-      const grain=197+10*sin(u*6+v*8)+12*streak+54*(random()-.5)+54*random()**10;
-      const shade=(x%192<2 || y%96<2) ? .67 : 1;
-      pixels.data.set([grain*shade,grain*shade,grain*shade,255],4*(y*n+x));
-    }
-    ctx.putImageData(pixels,0,0);
-  },true);
-  function stone(color,roughness) {
-    const mat=material(color,{map:masonry,bumpMap:masonry,bumpScale:.12,roughness});
+  // Unit boxes are scaled after batching. Project in site metres so a
+  // course does not stretch to the height of an entire hotel facade.
+  function stone(color,kind='limestone') {
+    const granite=kind==='granite';
+    const mat=material(color,{...surface(kind),envMap:granite ? envMap : null,envMapIntensity:.22});
+    if(granite) mat.color.multiplyScalar(2.18);
     mat.onBeforeCompile=shader=>{
       shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>',`
         #include <uv_vertex>
         vec3 p = (instanceMatrix * vec4(position,1.)).xyz;
-        vec3 n = abs(mat3(instanceMatrix) * normal);
-        vMapUv = (n.y > max(n.x,n.z) ? p.xz : vec2(n.x > n.z ? p.z : p.x,p.y))/7.2;
-        vBumpMapUv = vMapUv;
+        vec3 n = abs(normal / max(vec3(.00001),vec3(length(instanceMatrix[0].xyz),
+          length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz))));
+        vMapUv = (n.y > max(n.x,n.z) ? p.xz : vec2(n.x > n.z ? p.z : p.x,p.y)) / 3.6;
+        vNormalMapUv = vRoughnessMapUv = vAoMapUv = vMapUv;
       `);
     };
+    mat.customProgramCacheKey=()=> 'abraj-'+kind;
     return mat;
   }
   const plaque=paint(2048,256,ctx=>{
@@ -346,7 +339,7 @@ function abrajFinishes(base) {
       ctx.strokeStyle='#fff1ac';ctx.lineWidth=3;ctx.stroke();
     }
   });
-  const reflective={roughness:.12,metalness:.85,envMap,envMapIntensity:1.03};
+  const reflective={roughness:.12,metalness:0,envMap,envMapIntensity:1.06};
   // Vary blinds and the shade below each floor slab across the glazing.
   // Keep reflections view-dependent by modulating the physical glass shader.
   function glazing(color) {
@@ -356,15 +349,17 @@ function abrajFinishes(base) {
         #include <begin_vertex>
         facade = (instanceMatrix * vec4(position,1.)).xyz;
       `);
-      shader.fragmentShader='varying vec3 facade;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+      shader.fragmentShader='varying vec3 facade;\n'+shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
         vec2 bay = vec2((facade.x+facade.z)*.51,facade.y/4.1);
         vec2 id = floor(bay);
         float blinds = fract(52.982 * fract(dot(id,vec2(.06711,.00584))));
         float level = fract(bay.y);
-        float shade = .74 + .32*blinds - .19*smoothstep(.78,1.,level);
-        outgoingLight *= shade;
-        outgoingLight += vec3(.036,.032,.022)*step(.87,blinds)*smoothstep(.5,.55,level);
-        #include <opaque_fragment>
+        float shade = .68 + .49*blinds - .23*smoothstep(.75,1.,level);
+        float roughnessFactor=roughness+(.5-blinds)*.041;
+        // Tinted backing behind a dielectric interface. The existing PMREM
+        // provides reflected light, with Fresnel handled by the standard BRDF.
+        diffuseColor.rgb*=shade*vec3(.35,.415,.495);
+        totalEmissiveRadiance+=vec3(.036,.032,.022)*step(.87,blinds)*smoothstep(.5,.55,level);
       `);
     };
     return mat;
@@ -372,17 +367,22 @@ function abrajFinishes(base) {
   return {...base,
     glow:new THREE.MeshBasicMaterial({map:halo,transparent:true,blending:THREE.AdditiveBlending,
       depthWrite:false,toneMapped:false}),
-    basalt:stone(0x62555a,.47), ashlar:stone(0xffdeaf,.72),
+    sand:stone(0xdbbc97), light:stone(0xf2debf), ochre:stone(0xb48964),
+    granite:stone(0x584a48,'granite'),
+    // The canopy peaks and crescent have no source UVs.
+    pale:material(0xeeeae2,{roughness:.87}),
+    polishedGold:material(0xffc657,{envMap,envMapIntensity:1.15,metalness:.97,roughness:.23}),
+    basalt:stone(0x62555a,'granite'), ashlar:stone(0xffdeaf),
     coffee:material(0x57382e,{envMap,metalness:.29,roughness:.37}),
     shadow:material(0x302321), reveal:material(0x966943),
-    brass:material(0xe1a34a,{envMap,roughness:.28,metalness:.74}),
+    brass:material(0xe1a34a,metal(.29,.92)),
     teal:glazing(0x479997),
     transom:glazing(0x245863),
     lobbyGlass:material(0x297968,{...reflective,transparent:true,depthWrite:false,opacity:.45,side:THREE.DoubleSide,forceSinglePass:true}),
     plaque:material(0xffffff,{map:plaque,emissiveMap:plaque,emissive:0xffdfac,emissiveIntensity:.33}),
     relief:material(0xffffff,{map:relief,bumpMap:relief,bumpScale:.19,envMap,metalness:.4,roughness:.38}),
     sapphire:material(0x115c93,{...reflective,emissive:0x062b50}),
-    mullion:material(0xb0b5a8,{envMap,metalness:.53,roughness:.32})
+    mullion:material(0xb0b5a8,metal(.32,.82))
   };
 }
 
@@ -1040,7 +1040,7 @@ function clockTower(kit,m) {
     kit.drum(m.gold,0,0,h,h+1.69,r,r);
   }
   kit.drum(m.gold,0,0,572,579,3.74,2.71);
-  kit.add('golden crescent',crescent,m.gold,0,CLOCK_HEIGHT,0);
+  kit.add('golden crescent',crescent,m.polishedGold,0,CLOCK_HEIGHT,0);
 }
 
 // The UTC+3 offset is independent of the visitor's system time zone.
