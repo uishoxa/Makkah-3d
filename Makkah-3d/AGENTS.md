@@ -161,7 +161,7 @@ The optimized version uses smaller relief maps, shared slab images and single OR
 - In headless Chromium with SwiftShader, all 14 view transforms matched the previous version. There are 727 mesh records and 580 instanced batches, all with valid bounds and uploaded matrices. The hall routes, both Hijr entrances, tawaf and the Maqam ring were clear. No viewer console errors appeared while switching all three presets at keys 4, 5, 7, 8 and 9.
 - Six further preset changes left texture, geometry and program counts unchanged. One light casts shadows and auto-update is off. The new per-frame code allocates nothing. Three.js itself still allocates about 50–200 KB per frame, the same range as before.
 - Paired software frame times rose by about 1–4% at the Mataf, 5% in the hall, 3% at the tower view and 22% in the Mas’a, where the mirror draws the gallery a second time while the camera moves. **60 FPS on a GTX 1650 remains unverified.** If the Mas’a is too slow, lower its mirror height first.
-- The Kaaba GLB grew from 48.6 to 53.6 MB and now emits the known normal-attribute warning. The full-complex export was not rerun.
+- The Kaaba GLB grew from 48.6 to 53.6 MB and now emits the known normal-attribute warning. The full-complex export ran at about 146 MB.
 
 ## Blender export
 

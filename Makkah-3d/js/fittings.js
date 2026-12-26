@@ -304,4 +304,3 @@ export function coolerStack(part, m) {
   }
   for (const s of [-1,1]) drum(m.cup,.038,.034,.30,s*.36,.937,0,10);
 }
-
