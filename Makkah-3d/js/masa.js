@@ -186,6 +186,11 @@ function finishes(scene,riwaq) {
   };
   const bounce=bounceFinishes();
   return {
+    vent:solid({...inlayOffset,roughness:.42,metalness:.55,envMap,map:texture(256,32,(c,w,h)=>{
+      c.fillStyle='#c9c4b8';c.fillRect(0,0,w,h);c.fillStyle='#15130f';
+      for(let i=0;i<32;i++) c.fillRect(i*8+2,5,4,h-10);
+    })}),
+    ventTrim:solid({...inlayOffset,...metal(.3,.9,1)}),
     floorBounce:bounce.floor,ceilingBounce:bounce.ceiling,wallBounce:bounce.wall,
     block, metal:solid(metal(.25,.93,1.06)),
     coffer:solid({map:pattern,bumpMap:pattern,bumpScale:.19,emissiveMap:pattern,emissive:0x95836e}),
@@ -320,7 +325,7 @@ function paving(world,m) {
         float edge=exp(-max(0.,11.-abs(p.y))*.8);
         vec2 pier=abs(vec2(repeatAt(p.x-4.5,9.),abs(p.y)-10.65));
         float clearance=length(max(pier-.71,0.));
-        float ao=aisle*(.14*edge+.26*exp(-clearance*2.2));
+        float ao=aisle*(.14*edge+.22*exp(-clearance*2.0)+.36*exp(-clearance*8.5));
         // The eight round pillars in each drum are offset by half a bay.
         // Fold to one octant without an atan or a per-fragment loop.
         vec2 v=abs(vec2(p.x-(p.x<67.5?-121.:256.),p.y));
@@ -334,7 +339,7 @@ function paving(world,m) {
         vec3 ray=(point-eye)/max(.16,eye.y-point.y);
         // Reuse the filtered joint mask in the finish and the analytic
         // reflection lobe. The polish normal follows the rotated slab UVs.
-        float rough=mix(texture2D(finishMap,uv).g,.68,joint);
+        float rough=mix(texture2D(finishMap,uv).g,.68,max(joint,.85*inlay));
         vec2 offset=mod(p+vec2(.75,.55),vec2(1.5,1.1))-vec2(.75,.55);
         vec2 lip=smoothstep(.002,.006,abs(offset))*(1.-smoothstep(.006,.014,abs(offset)));
         vec2 tilt=mat2(.8,-.6,.6,.8)*(texture2D(polishMap,uv).rg*2.-1.);
@@ -382,15 +387,18 @@ function paving(world,m) {
         if(planar>.5) {
           float facing=normalize(eye-point).y;
           vec2 at=mirrorUv.xy/mirrorUv.w+tilt*vec2(.010,.020);
-          float spread=.0007+rough*(.007+.010*(1.-facing));
+          float spread=.0010+rough*(.010+.034*facing*facing);
           image=texture2D(mirrorMap,at).rgb*.28;
           for(int i=1;i<=3;i++) {
             vec2 delta=vec2(.23,1.)*float(i)*spread;
             image+=.12*(texture2D(mirrorMap,at+delta).rgb+texture2D(mirrorMap,at-delta).rgb);
           }
           if(any(isnan(image))||any(isinf(image))) image=vec3(0.);
-          float gloss=1.-smoothstep(.07,.60,rough);
-          polish=min(.88,(.05+.80*pow(1.-facing,4.))*(.30+.70*gloss))*(1.-.5*inlay);
+          float gloss=1.-smoothstep(.06,.46,rough);
+          float calcite=smoothstep(.52,.90,plate.g);
+          polish=(.030+.90*pow(1.-facing,4.3))*mix(.66,1.,calcite)*(.34+.66*gloss*gloss);
+          polish*=(1.-.95*joint)*(1.-.85*inlay);
+          image*=1.-.8*ao;
           bounce*=.12;
           bounce+=vec3(-.025,.085,.030)*run(p.x)*(1.-smoothstep(7.,12.,abs(p.y)));
         }
@@ -875,7 +883,39 @@ function staircases(m,base,root,solid,register) {
   steps.emit(root);nosing.emit(root);glints.emit(root);rail.place(0,0,0);rail.emit(root);
 }
 
+// Low divider between the outbound and return lanes, 6 m long with 3 m gaps.
+function laneDivider(m) {
+  const k=new Kit('Mas’a • brushed lane dividers',m);
+  k.box(steel,6,.055,.055,0,.40,0,m.metal);
+  k.box(brass,6,.018,.075,0,.437,0,m.metal);
+  k.box(steel,6,.030,.030,0,.20,0,m.metal);
+  for(const x of [-2.94,-1,1,2.94]) {
+    k.drum(steel,.024,.024,.02,.42,x,0,10);
+    k.drum(brass,.075,.062,0,.028,x,0,16);
+  }
+  for(const s of sides) k.add(m.metal,brass,new THREE.SphereGeometry(.040,12,8),s*3,.405,0);
+  return k;
+}
+// Two-line handrail in front of each window bay, and a supply grille.
+function bayRail(m) {
+  const k=new Kit('Mas’a • window bay handrails',m);
+  k.add(m.metal,steel,new THREE.CylinderGeometry(.027,.027,7.2,10).rotateZ(PI/2),0,.92,0);
+  k.add(m.metal,brass,new THREE.CylinderGeometry(.018,.018,7.2,8).rotateZ(PI/2),0,.52,0);
+  for(const x of [-3.5,-1.2,1.2,3.5]) {
+    k.drum(steel,.021,.021,.02,.92,x,0,8);
+    k.drum(steel,.062,.052,0,.026,x,0,14);
+  }
+  return k;
+}
+function bayVent(m) {
+  const k=new Kit('Mas’a • linear floor vents',m);
+  k.plane(m.vent,5.4,.20,0,.018,0,-PI/2);
+  for(const s of sides) k.plane(m.ventTrim,5.46,.022,0,.019,s*.108,-PI/2,0,brass);
+  return k;
+}
+
 function corridor(m,base,root,solid) {
+  const divider=laneDivider(m),rails=bayRail(m),vents=bayVent(m);
   const lights=windows(m),post=pier(m),coffers=bayCeiling(m),pendants=fixtures(m),time=clock(m),ribs=emerald(m);
   const lintel=new Kit('Mas’a • open portal soffits',m);
   lintel.box(stone,9,1.57,.82,0,7.19,0);
@@ -904,9 +944,22 @@ function corridor(m,base,root,solid) {
       if(i%4===1 || i%4===-3) time.place(x-2.25,y,8.14,0,1,scale);
       if(i>=4 && i<=11) ribs.place(x,y,0,0,1,scale);
       if(!high && abs(i)<=1) lintel.place(x,y,11,0,1,scale);
-      else windowAt(x,11,PI);
+      else {
+        windowAt(x,11,PI);
+        rails.place(x,y,10.46);
+        solid.box(x,10.46,7.2,.10,y-.05,y+.95);
+      }
+      vents.place(x,y,9.74);vents.place(x,y,-9.74);
+      if(i>=-9 && i<=24) {
+        divider.place(x,y,0);
+        solid.box(x,0,6.05,.12,y-.05,y+.45);
+      }
       const landing=x===-54 || x===126;
-      if(high && !landing) windowAt(x,-11,0);
+      if(high && !landing) {
+        windowAt(x,-11,0);
+        rails.place(x,y,-10.46);
+        solid.box(x,-10.46,7.2,.10,y-.05,y+.95);
+      }
       else lintel.place(x,y,-11,0,1,scale);
       if(!high && x>=81) windowAt(x,-22,0);
     }
@@ -966,7 +1019,7 @@ function corridor(m,base,root,solid) {
   }
   edge.place(0,0,0);
   // Keep a single immutable set of poses across both floors and all views.
-  for(const kit of [lights,pendants,time,panels,glass,edge,rotundas,lintel,post,coffers,ribs,drum,lamp,column])
+  for(const kit of [lights,pendants,time,panels,glass,edge,rotundas,lintel,post,coffers,ribs,drum,lamp,column,divider,rails,vents])
     kit.emit(root);
 }
 

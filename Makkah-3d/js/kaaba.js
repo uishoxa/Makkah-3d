@@ -338,10 +338,13 @@ function materials() {
   const weave = weaveMaps();
   const cloth = surface('silk', weave);
   const silk = new THREE.MeshPhysicalMaterial({
-    name:'Kiswah • charcoal silk', color:0x222329, ...cloth,
-    envMap, envMapIntensity:.18, sheen:.7, sheenColor:0x2a2a32,
-    sheenRoughness:.65, side:THREE.DoubleSide
+    name:'Kiswah • charcoal silk', color:0x34343c, ...cloth,
+    envMap, envMapIntensity:.85, sheen:.85, sheenColor:0x2c303a,
+    sheenRoughness:.55, side:THREE.DoubleSide
   });
+  // The weave map averages .18 on its ground, so this tint gives a ground
+  // albedo of #121216 with the jacquard about four times lighter.
+  silk.normalScale.setScalar(1.9);
   function brocade(map) {
     const mat = new THREE.MeshStandardMaterial({
       name:map.name, ...surface('brocade',map), envMap, envMapIntensity:1.02,

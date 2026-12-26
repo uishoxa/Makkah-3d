@@ -203,6 +203,7 @@ function finishes() {
       depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,clearcoat:1}),
     lamp:new THREE.MeshBasicMaterial({color:0xffe2a1,toneMapped:false}),
     light:new THREE.MeshBasicMaterial({color:0xfff8e9,toneMapped:false}),
+    reflector:standard(0x1c1d20,{roughness:.6}),
     dome:standard(0xfffcf2,surface('limestone'))
   };
 }
@@ -388,7 +389,13 @@ function buildModern(m) {
   for (const side of [-1,1]) {
     const housing = new THREE.BoxGeometry(.89,.5,.26).rotateX(.49);
     mast.add(m.steel,housing,side*.52,3.57,.07);
-    mast.add(m.light,new THREE.PlaneGeometry(.806,.406).rotateX(.49),side*.52,3.50,.196);
+    // Six separate lenses in a dark reflector, under a short visor.
+    mast.add(m.reflector,new THREE.PlaneGeometry(.83,.44).rotateX(.49),side*.52,3.507,.193);
+    for (let i=-1;i<=1;i++) for (const j of [-1,1]) {
+      const lens=new THREE.CircleGeometry(.092,16).translate(i*.258,j*.102,.006).rotateX(.49);
+      mast.add(m.light,lens,side*.52,3.507,.193);
+    }
+    mast.add(m.steel,new THREE.BoxGeometry(.93,.022,.20).rotateX(.49),side*.52,3.765,.285);
   }
   const back = new Template('Inner gallery piers');
   chamferedPier(back,m.marble,REAR_PIER,ROOF,REAR_PIER,ROOF/2,.175);

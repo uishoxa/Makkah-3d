@@ -139,7 +139,8 @@ function stone(paving, reflection) {
       .replace('#include <roughnessmap_fragment>', `
         float faceRoughness = textureGrad(roughnessMap, tileUv, du, dv).g;
         float roughnessFactor = mix(faceRoughness + .011 * (variation-.5), .68, grout);
-        roughnessFactor = mix(roughnessFactor, .30, inlay);
+        // Grout and expansion joints are both dry and matte.
+        roughnessFactor = mix(roughnessFactor, .68, inlay);
         ${reflection ? `
         // Tawaf polishes the inner circuit in soft concentric lanes. The
         // corners outside the main flow keep a slightly drier finish.
@@ -165,17 +166,26 @@ function stone(paving, reflection) {
         // lose the image, while the worn circuit keeps it crisp.
         float facing = clamp(dot(normalize(vNormal), geometryViewDir), 0., 1.);
         float grazing = 1. - facing;
-        float gloss = 1. - smoothstep(.07, .60, roughnessFactor);
-        float polish = (.05 + .84 * pow(grazing, 4.2)) * (1. - .9 * seam) * (.30 + .70 * gloss);
-        polish = min(.92, polish * (1. + .22 * circuit * lane));
-        uvR.y += .0022 * (variation - .5) + .004 * (plate.g - .8);
-        float blur = .0007 + roughnessFactor * (.007 + .010 * grazing);
+        // Honed stone: the polish, the calcite veins and the joints all gate
+        // the image, so it breaks at every slab edge.
+        float gloss = 1. - smoothstep(.06, .46, roughnessFactor);
+        float calcite = smoothstep(.52, .90, plate.g);
+        float polish = (.030 + .93 * pow(grazing, 4.4)) * mix(.66, 1., calcite) * (.34 + .66 * gloss * gloss);
+        polish *= (1. - .97 * seam) * (1. + .18 * circuit * lane);
+        // Each slab sits a hair out of level and has its own lap marks.
+        uvR += vec2(.0016, .0030) * (vec2(variation, tileHash(cell.yx + 7.)) - .5) + .005 * (plate.g - .8);
+        float blur = .0010 + roughnessFactor * (.010 + .034 * facing * facing);
         vec3 mirrored = texture2D(uMirror, uvR).rgb * .28;
         for (int i = 1; i <= 3; i++) {
           vec2 delta = vec2(.23, 1.) * float(i) * blur;
           mirrored += .12 * (texture2D(uMirror, uvR + delta).rgb
                            + texture2D(uMirror, uvR - delta).rgb);
         }
+        // Light returned by the stone itself, warm and cool in broad rings.
+        vec3 ringTint = mix(vec3(1.045, 1.005, .945), vec3(.945, .99, 1.055), .5 + .5 * cos(orbit * .24));
+        float mirrorLight = dot(mirrored, vec3(.2126, .7152, .0722));
+        mirrored = mix(mirrored, mirrorLight * vec3(.97, .98, 1.), .16) * ringTint;
+        outgoingLight *= mix(vec3(1.), ringTint, .55);
         outgoingLight = mix(outgoingLight, mirrored, polish);
         #include <opaque_fragment>
       `);

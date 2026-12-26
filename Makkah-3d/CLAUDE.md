@@ -22,3 +22,4 @@ The full project guide is imported here:
 - **Phase 2 (Steps 1–4): complete.** Step 1 PBR surfaces, Step 2 reflections and contact shading, Step 3 macro breakup and micro-details, Step 4 atmosphere, bloom and colour grading.
 - **Expansion prayer halls: complete.** Full ceiling, two-storey walls, carpets, inlays and fittings across the whole footprint.
 - **v3.0 Hyper-Realism: complete.** Planar marble reflections, hero craftsmanship, baked light bounce, parallax hotel rooms and street-level props.
+- **v3.5 Photorealism micro-refinement: complete.** Honed marble reflections, readable Kiswah weave, varied skyline with aerial veil, Mas’a rails and vents, tighter floodlights.

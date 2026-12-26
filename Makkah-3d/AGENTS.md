@@ -12,7 +12,7 @@
 - `js/riwaq.js` builds the three-tier inner arcades, coffered ceilings, chandeliers, and Zamzam stations.
 - `js/minarets.js` builds the monumental gates and minarets and integrates the detailed expansion prayer halls from `js/halls.js`, which cover the whole outer footprint.
 - `js/fittings.js` holds the shared micro-details: Quran shelves, rahals, Zamzam dispensers, crowd stanchions and recessed uplights.
-- `js/dials.js` holds the uniforms shared by the scene builders and the lighting presets: window occupancy, spire pulse and valley haze.
+- `js/dials.js` holds the uniforms shared by the scene builders and the lighting presets: window occupancy, spire pulse, aviation blink, aerial veil and valley haze.
 - **Zone 2 completed** — `js/masa.js` builds the two-level Mas'a, Safa and Marwah rotundas, stairways, and green-lit jogging section. The controller registers the decks, balconies, landings, and treads. Press `M` to cycle through the gallery views.
 - **Zone 3 completed** — `js/skyline.js` builds the Abraj Al Bait podium, recessed granite portal, six hotel wings, clock shaft, four Makkah-time dials, and jeweled spire. Use `#portal` for the walking approach and `#tower` or `#clock` for aerial views. The module also builds Jabal Omar and the Makkah mountains.
 - **Zone 4 completed** — `js/atmosphere.js` manages Day (`1`), Sunset (`2`) and Night (`3`). It caches one directional shadow map, wide at sunset and covering the Mataf and inner arcades at other times. Only startup and actual lighting changes refresh the map. The cloth and its reflection continue to animate between captures. The HDR chain uses RenderPass, selective UnrealBloomPass, OutputPass with the colour grade, and FXAA. All preset values live in `PRESETS` (see Step 4). Opaque luminous materials encode their contribution in the render target alpha. When renaming or adding luminous assemblies, check `lampType` and keep ordinary marble out of bloom.
@@ -162,6 +162,22 @@ The optimized version uses smaller relief maps, shared slab images and single OR
 - Six further preset changes left texture, geometry and program counts unchanged. One light casts shadows and auto-update is off. The new per-frame code allocates nothing. Three.js itself still allocates about 50–200 KB per frame, the same range as before.
 - Paired software frame times rose by about 1–4% at the Mataf, 5% in the hall, 3% at the tower view and 22% in the Mas’a, where the mirror draws the gallery a second time while the camera moves. **60 FPS on a GTX 1650 remains unverified.** If the Mas’a is too slow, lower its mirror height first.
 - The Kaaba GLB grew from 48.6 to 53.6 MB and now emits the known normal-attribute warning. The full-complex export ran at about 146 MB.
+
+## v3.5 — Photorealism micro-refinement
+
+**Completed.** Layouts, teleports, walkable floors, presets and the single cached shadow map are unchanged.
+
+- **Honed marble** — Both reflective floors gate the mirror by Fresnel angle, roughness, the calcite veins in the albedo and the joints. Grout and expansion joints use roughness 0.68 and lose nearly all of the image. The blur grows as the view turns down. At a low angle the measured contrast of the Kaaba’s reflection fell by about 25% in Day. The Mataf adds a faint warm and cool ring tint.
+- **Kiswah** — The silk tint is `#34343c`. The weave map averages 0.18 on its ground, so the result is a ground albedo of `#121216` with a jacquard about four times lighter. Setting the material colour itself to `#121216` would crush it again. Sheen is 0.85, sheen roughness 0.55 and sheen colour `#2c303a`.
+- **Skyline** — `towerCrown` in `js/skyline.js` adds setbacks, parapets, plant rooms, tanks and masts. It draws from its own random generator, so no existing block moved. City windows now vary by block, storey and room, with dark floors and lit bands. `aerialVeil` thins contrast from about 190 m on Jabal Omar and the valley only. The mosque and the Abraj keep full contrast. Red aviation lights follow `dials.blink`. Keep their radiance low, or ACES turns them orange.
+- **Mas’a** — Lane dividers stand on the centre line in 6 m lengths with 3 m gaps. Handrails run along the window bays, with flush linear vents behind the inlay. All rails have colliders. The pier contact shade is stronger at the plinth and also dims the mirror.
+- **Floodlights** — Each head has six lenses in a dark reflector under a visor, with a lower bloom weight.
+
+### v3.5 checks
+
+- In headless Chromium with SwiftShader, all 14 view transforms matched v3.0. The only earlier batches that changed are the floodlight masts and the Jabal Omar and city stone. There are 748 mesh records and 601 instanced batches, all with valid bounds. Both sa’i lanes, the divider gaps, the upper gallery, the hall routes, the Hijr, tawaf and the Maqam ring were clear. No viewer console errors appeared at keys 4, 5, 7, 8 and 9 in all three modes.
+- Six further preset changes left texture, geometry and program counts unchanged. One light casts shadows and auto-update is off.
+- Paired software frame times were within about 10% of v3.0 at the Mataf, the hall and the Mas’a, which is inside the noise of this machine. The aerial tower view rose from 718 to 930 ms in one run. **60 FPS on a laptop GPU remains unverified.**
 
 ## Blender export
 

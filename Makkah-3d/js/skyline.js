@@ -142,7 +142,12 @@ const roomGLSL=/* glsl */`
     vec2 span=fwidth(grid);
     float detail=1.-smoothstep(.22,.75,max(span.x,span.y));
     float a=roomHash(cell+seed),b=roomHash(cell+seed+17.3),c=roomHash(cell+seed+41.7);
-    float occupied=smoothstep(0.,.03,a-(1.-.47*roomLevel));
+    // Floors differ: some are dark, most are part let, a few are bright
+    // lounges lit from wall to wall.
+    float storey=roomHash(vec2(cell.y*1.37+3.,seed+5.1));
+    float lounge=step(.945,storey);
+    float share=.47*mix(.45,1.45,storey)*step(.14,storey);
+    float occupied=max(smoothstep(0.,.03,a-(1.-share*roomLevel)),lounge*step(.2,roomLevel));
     // Mostly warm lamps, some neutral ceilings and a few cool screens.
     vec3 lamp=b<.62?vec3(1.,.66,.33):b<.88?vec3(1.,.86,.64):vec3(.62,.80,1.);
     vec3 n=normalize(paneNormal), right=normalize(cross(vec3(0.,1.,0.),n)+vec3(1e-5,0.,0.));
@@ -167,7 +172,7 @@ const roomGLSL=/* glsl */`
     vec3 room=wall*lamp*(.20+1.9/(1.+.75*dot(away,away)));
     room+=lamp*1.6*exp(-22.*dot(away.xy,away.xy))*step(depth*.5,q.z);
     // Curtains hang just inside the pane and glow where the lamp is behind.
-    float gather=c>.80?.52:.07+.20*b;
+    float gather=lounge>.5?.02:c>.80?.52:.07+.20*b;
     float edge=min(at.x,1.-at.x);
     float drape=1.-smoothstep(gather-.02,gather+.01,edge);
     float folds=.68+.32*sin(at.x*size.x*21.+3.*sin(at.y*5.));
@@ -247,14 +252,27 @@ function finishes(scene) {
     calligraphy:standard(0xffffff,{map:script,emissiveMap:script,emissive:0xfff1d2,emissiveIntensity:.12,metalness:.24,envMap,roughness:.36}),
     urban:litGlass(standard(0xffffff,{map:glazingMap(true),roughness:.81}),`
       vec2 cityGrid=vMapUv*8.;
-      vec2 cityAt=fract(cityGrid),cityCell=floor(cityGrid)+paneSeed;
+      vec2 cityAt=fract(cityGrid),cityCell=floor(cityGrid);
       vec2 citySpan=fwidth(cityGrid);
-      float cityWindow=step(abs(cityAt.x-.5),.36)*step(abs(cityAt.y-.56),.28);
-      float cityOn=step(1.-.30*roomLevel,roomHash(cityCell));
-      vec3 cityTint=mix(vec3(1.,.68,.36),vec3(.86,.90,1.),step(.82,roomHash(cityCell+9.1)));
-      float cityFar=smoothstep(.3,.9,max(citySpan.x,citySpan.y));
-      totalEmissiveRadiance+=step(abs(paneNormal.y),.5)*roomLevel*.62
-        *mix(cityTint*cityWindow*cityOn*(.5+.7*roomHash(cityCell+3.7)),vec3(.085,.062,.038)*roomLevel,cityFar);`,'city'),
+      float side=floor(atan(paneNormal.z,paneNormal.x)*2.+.37),block=roomHash(vec2(paneSeed,3.7));
+      float storey=roomHash(vec2(cityCell.y*1.31,paneSeed+1.9));
+      // Whole blocks run from nearly empty to busy, and whole floors go dark.
+      float share=mix(.05,.40,block*block)*mix(.3,1.7,storey)*step(.24,storey);
+      float suite=roomHash(vec2(floor(cityCell.x*.5+storey*3.)+side*7.,cityCell.y+paneSeed));
+      float room=roomHash(cityCell+vec2(side*11.,paneSeed));
+      float lit=step(1.-share*roomLevel,mix(room,suite,step(.55,block)));
+      // Lobbies at street level and one or two restaurant floors read as bands.
+      float band=max(step(.955,storey),step(cityCell.y,.5)*step(.35,block))*step(.2,roomLevel);
+      float blind=.30+.56*smoothstep(.15,.75,roomHash(cityCell+side+21.3));
+      float opening=step(abs(cityAt.x-.5),.36)*step(.29,cityAt.y)*step(cityAt.y,max(blind,.42));
+      float strip=step(.34,cityAt.y)*step(cityAt.y,.80)*(1.-.55*step(abs(cityAt.x-.5),.03));
+      float hue=roomHash(cityCell+side+9.1);
+      vec3 glow=hue<.56?vec3(1.,.60,.27):hue<.90?vec3(1.,.86,.68):vec3(.70,.82,1.);
+      float power=.18+.95*pow(roomHash(cityCell+3.7),2.2);
+      vec3 near=mix(glow*opening*lit*power,vec3(1.,.80,.56)*strip*.62,band);
+      vec3 far=vec3(1.,.70,.42)*(share*.17+band*.20)*roomLevel;
+      totalEmissiveRadiance+=step(abs(paneNormal.y),.5)*roomLevel*.80
+        *mix(near,far,smoothstep(.3,.9,max(citySpan.x,citySpan.y)));`,'city'),
     plaza:standard(0x34454b,{roughness:.29,envMap,envMapIntensity:.21})
   };
 }
@@ -1189,6 +1207,67 @@ function clockHands(root) {
   return update;
 }
 
+// Mechanical crown for the towers behind the mosque: stepped setbacks, a
+// raised parapet, a dark plant room with louvres and tanks, and a mast. The
+// tallest masts carry an aviation light.
+function towerCrown(kit,m,wall,w,d,top,steps,random,tint,light,lamps) {
+  let y=top,a=w,b=d;
+  for(let i=0;i<steps;i++) {
+    a*=.80+.06*random();b*=.80+.06*random();
+    const h=5.5+5*random();
+    wall(a,b,y,h);
+    kit.box(m.light,0,y+h+.35,0,a+.9,.9,b+.9,0,0,0,tint);
+    y+=h+.6;
+  }
+  for(const s of [-1,1]) {
+    kit.box(m.sand,s*a*.49,y+.75,0,.5,1.6,b*.98,0,0,0,tint);
+    kit.box(m.sand,0,y+.75,s*b*.49,a*.98,1.6,.5,0,0,0,tint);
+  }
+  const pw=a*.46,pd=b*.50,ph=3.6+2.4*random(),px=(random()-.5)*a*.14;
+  kit.box(m.dark,px,y+ph/2,0,pw,ph,pd);
+  for(let i=0;i<3;i++) kit.box(m.bronze,px,y+ph*(.25+.24*i),0,pw+.24,.22,pd+.24);
+  kit.box(m.granite,px,y+ph+.2,0,pw+.6,.4,pd+.6);
+  kit.drum(m.pale,-a*.30,b*.24,y,y+2.5,1.25,1.25,16);
+  kit.drum(m.pale,-a*.30,-b*.24,y,y+2.1,1.05,1.05,16);
+  const mast=y+ph+7+6*random();
+  kit.drum(m.dark,px,0,y+ph,mast,.22,.07,8);
+  if(light) lamps.push(kit.basis.clone().multiply(new THREE.Matrix4().makeTranslation(px,mast+.5,0)));
+}
+function aviationLights(root,poses,offset) {
+  const mesh=new THREE.InstancedMesh(new THREE.SphereGeometry(.95,10,8),
+    new THREE.MeshBasicMaterial({color:0x7a1510,toneMapped:false,fog:false}),poses.length);
+  mesh.name='City • aviation beacons '+offset;
+  poses.forEach((pose,i)=>mesh.setMatrixAt(i,pose));
+  finishInstances(mesh,true);
+  root.add(mesh);
+}
+
+// Air between the mosque and the towers behind it. Fog starts beyond 300 m,
+// so these blocks take a gentle extra veil from about 200 m. The mosque and
+// the Abraj keep their full contrast in front.
+function aerialVeil(root) {
+  const variants=new Map();
+  root.traverse(mesh=>{
+    const source=mesh.material;
+    if(!source?.isMeshStandardMaterial || source.fog===false) return;
+    if(!variants.has(source)) {
+      const m=source.clone(),compile=source.onBeforeCompile,program=source.customProgramCacheKey()+'-veil';
+      m.customProgramCacheKey=()=>program;
+      m.onBeforeCompile=(shader,renderer)=>{
+        compile.call(source,shader,renderer);
+        shader.uniforms.veilLevel=dials.veil;
+        shader.fragmentShader='uniform float veilLevel;\n'+shader.fragmentShader.replace('#include <fog_fragment>',`
+          #ifdef USE_FOG
+            gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,veilLevel*(1.-exp(-max(0.,vFogDepth-190.)/330.)));
+          #endif
+          #include <fog_fragment>`);
+      };
+      variants.set(source,m);
+    }
+    mesh.material=variants.get(source);
+  });
+}
+
 function jabalOmar(m,west,elevation,piazza) {
   const district=new THREE.Group();
   district.name='Jabal Omar';
@@ -1200,6 +1279,7 @@ function jabalOmar(m,west,elevation,piazza) {
   district.position.set(axis.x,elevation,axis.y);
   district.rotation.y=west.yaw+PI;
   const kit=new Kit('Jabal Omar • hotel courts');
+  const random=generator(7719),lights=[];
   function terrace(w,d,h) {
     kit.box(m.granite,0,(h-6)/2,0,w,h+6,d);
     kit.panes(m.glass,0,h/2,0,w+.49,h-3,d+.49);
@@ -1228,6 +1308,7 @@ function jabalOmar(m,west,elevation,piazza) {
     for(let j=-2;j<=2;j++) arch(kit,m,j*9,225,22,8,11);
     kit.box(m.light,0,239,0,51,2,46);
     kit.box(m.dark,0,243,0,44,6.32,39);
+    towerCrown(kit,m,(w,d,y,h)=>{kit.panes(m.glass,0,y+h/2,0,w,h,d);kit.box(m.sand,0,y+h/2,0,w-1.2,h-.2,d+.5);},44,39,246.2,1,random,null,true,lights);
     for(let j=0;j<4;j++) {
       const h=[151,179,128,99][j];
       kit.origin(sign*(139+j*62),0,-26-j*18,-sign*.23);
@@ -1235,12 +1316,18 @@ function jabalOmar(m,west,elevation,piazza) {
       shaft(kit,m,46,58,40,h,6,j%2?m.ochre:m.sand);
       kit.box(m.light,0,h,0,51,3.2,62);
       kit.box(m.ochre,0,h+6,0,37,9.4,45);
+      towerCrown(kit,m,(w,d,y,hh)=>{
+        kit.panes(m.glass,0,y+hh/2,0,w,hh,d);
+        for(const s of [-1,1]) kit.box(j%2?m.ochre:m.sand,s*w*.42,y+hh/2,0,w*.15,hh,d+.7);
+      },37,45,h+10.7,1+j%2,random,null,h>120,lights);
     }
   }
   kit.origin();
   kit.panes(m.glass,0,188,0,42,12,25);
   for(const y of [181,195])kit.box(m.light,0,y,0,43,2.2,26);
   kit.emit(district);
+  aviationLights(district,lights,'Jabal Omar');
+  aerialVeil(district);
   return district;
 }
 
@@ -1577,6 +1664,8 @@ function city(root,m,terrain,landmarks,sun,outline) {
   const stonePalette=[0xb59f95,0xe3d6ca,0xb4a89f,0xfff6ed,0x9caaad,0xd7b69e,0xb9a090];
   const palette=stonePalette.map(hex=>new THREE.Color(hex));
   const kit=new Kit('Terraced Makkah hotels and hillside blocks');
+  // A second generator keeps every existing block exactly where it was.
+  const detail=generator(58211),lights=[];
   // Three normalized window densities allow differently sized hotels to
   // share geometry and materials without distorting the apparent floor count.
   const shapes=['low-rise','mid-rise','high-rise'];
@@ -1632,6 +1721,15 @@ function city(root,m,terrain,landmarks,sun,outline) {
           kit.box(m.granite,width*.18*side,pad+height+4.95,0,width*.19,.76,depth*.5);
           kit.box(m.light,width*.18*side,pad+height+5.43,0,width*.15,.48,depth*.44);
         }
+        const steps=height>95?2:height>58?1:0;
+        if(height>50) towerCrown(kit,m,(w,d,y,h)=>{
+          kit.add('crown block',()=>{
+            const geo=new THREE.BoxGeometry(),uv=geo.attributes.uv;
+            for(let k=0;k<uv.count;k++) if(k>=8 && k<16) uv.setXY(k,0,0);
+              else uv.setXY(k,uv.getX(k)*7/8,uv.getY(k)*2/8);
+            return geo;
+          },m.urban,0,y+h/2,0,w,h,d,0,0,0,tint);
+        },width,depth,pad+height+.9,steps,detail,tint,height>112,lights);
         blocks.push([x,z,yaw,width,depth,height]);
         for(const side of [-1,1]) {
           kit.box(m.sand,side*width*.445,pad+height/2,0,1.55,height,depth+1,0,0,0,tint);
@@ -1643,6 +1741,7 @@ function city(root,m,terrain,landmarks,sun,outline) {
     radius+=pitch;
   }
   kit.emit(root);
+  aviationLights(root,lights,'towers');
   streets(root,blocks,landmarks,sun,outline);
   return count;
 }
@@ -1733,6 +1832,7 @@ export function buildSkyline(scene,exterior,sun=new THREE.Vector3(-.73,.94,-.96)
     group.position.x,group.position.z,group.rotation.y,i?186:299,i?92:201,i?40:PODIUM_ROOF
   ]);
   const buildings=city(valley,m,terrain,landmarks,sun,outline);
+  aerialVeil(valley);
   valley.traverse(node=>node.layers.set(2));
   scene.add(abraj,omar,valley);
   function towerView(name,camera,eyeHeight) {
