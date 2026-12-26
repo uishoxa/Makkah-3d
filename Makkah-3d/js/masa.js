@@ -357,7 +357,7 @@ function paving(world,m) {
           stone*=vec3(.94,.81,.73);
         } else if(lightMode==3) {
           sun=vec3(0.);
-          stone*=vec3(.60,.64,.72);
+          stone*=vec3(.60,.54,.45);
         }
         vec2 tube=p+ray.xz*5.4;
         float led=exp(-sq(repeatAt(tube.y,4.)/(.16+.5*blur)))*(1.-smoothstep(8.,10.,abs(tube.y)));

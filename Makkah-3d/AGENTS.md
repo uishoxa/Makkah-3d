@@ -14,13 +14,13 @@
 - `js/fittings.js` holds the shared micro-details: Quran shelves, rahals, Zamzam dispensers, crowd stanchions and recessed uplights.
 - **Zone 2 completed** — `js/masa.js` builds the two-level Mas'a, Safa and Marwah rotundas, stairways, and green-lit jogging section. The controller registers the decks, balconies, landings, and treads. Press `M` to cycle through the gallery views.
 - **Zone 3 completed** — `js/skyline.js` builds the Abraj Al Bait podium, recessed granite portal, six hotel wings, clock shaft, four Makkah-time dials, and jeweled spire. Use `#portal` for the walking approach and `#tower` or `#clock` for aerial views. The module also builds Jabal Omar and the Makkah mountains.
-- **Zone 4 completed** — `js/atmosphere.js` manages Day (`1`), Sunset (`2`) and Night (`3`). It caches one directional shadow map, wide at sunset and covering the Mataf and inner arcades at other times. Only startup and actual lighting changes refresh the map. The cloth and its reflection continue to animate between captures. The HDR chain uses RenderPass, selective UnrealBloomPass (threshold 1.05, strength 0.42, radius 0.55), OutputPass and FXAA. Opaque luminous materials encode their contribution in the render target alpha. When renaming or adding luminous assemblies, check `lampType` and keep ordinary marble out of bloom.
+- **Zone 4 completed** — `js/atmosphere.js` manages Day (`1`), Sunset (`2`) and Night (`3`). It caches one directional shadow map, wide at sunset and covering the Mataf and inner arcades at other times. Only startup and actual lighting changes refresh the map. The cloth and its reflection continue to animate between captures. The HDR chain uses RenderPass, selective UnrealBloomPass, OutputPass with the colour grade, and FXAA. All preset values live in `PRESETS` (see Step 4). Opaque luminous materials encode their contribution in the render target alpha. When renaming or adding luminous assemblies, check `lampType` and keep ordinary marble out of bloom.
 - **Quick travel** — Use `4` for Bab al-Kaaba, `5` for Hijr Ismail and Maqam Ibrahim, `6` for the second-floor Riwaq, and `7` for the expansion hall. Repeat `8` for Safa and the green section, or `9` for King Abdulaziz Gate and the Abraj portal. `H` toggles all HUD elements including the overview marker. Grounded presets use the existing floor raycaster.
 
 ## Rendering fixes completed
 
 - After writing any batch of instance transforms, call `finishInstances` from `js/instances.js`. It marks the matrix buffer for upload and recomputes the box and sphere. Use the room-spanning option for interior walls, lighting, ceiling ribs and inlays. Only the revolving door batches change instance transforms during animation.
-- The Mas’a, Riwaq and expansion halls keep the detailed assemblies in static batches without camera-dependent list compaction, distance cutoffs or interior layer switching. The primary and overview cameras have a 2,500 m far plane. Fog starts at 350 m and ends at 2,200 m in every mode.
+- The Mas’a, Riwaq and expansion halls keep the detailed assemblies in static batches without camera-dependent list compaction, distance cutoffs or interior layer switching. The primary and overview cameras have a 2,500 m far plane. Fog distances are set per preset, and never start closer than 300 m.
 - Mas’a lane markings share the paving shader and use pre-wrap derivatives. Keep distinct overlay faces at least 15 mm apart and use polygon offset factor and units of −1 for floor inlays. The nosings are decorative and the tread meshes remain the walkable surfaces.
 - The renderer requests the high-performance GPU and caps device pixel ratio at 1.5. Leave both shadow auto-update flags disabled and keep lamp and floodlight shadows off. For regression checks, turn around at `#green`, inspect the upper gallery, and look down the King Abdullah prayer hall. Changing view or reselecting the current lighting mode should not regenerate shadows.
 
@@ -74,7 +74,7 @@ The optimized version uses smaller relief maps, shared slab images and single OR
 
 - `js/atmosphere.js` keeps one `PMREMGenerator` and a separate sky dome. It shares the visible sky shader and sun vector, and adds a simplified arcade and ground below the horizon. `setMode` captures six 256 px faces at startup and once per actual preset change. Bind the new target to `scene.environment`, the existing material families and the Mas’a shader before disposing of the previous target. Keep this work outside the frame and resize paths. The existing planar Mataf mirror remains independent.
 - The marble deck intensity is 0.88, the main paving 0.91, the Mas’a window reflection 0.92 and Abraj teal glass 1.02. Embroidery and metallic fittings use 1.20. Matte stone, carpet and the outcrops use 0.31. A reduced diffuse sky contribution accounts for the hemisphere fill while keeping specular highlights. Three.js r187 uses a prefiltered cube texture. Recheck the shader chunks, cube sampling and mip calculation if updating Three.js.
-- `js/main.js` enables ACES Filmic and native PCF filtering. The exposure is 1.00 for Day, 0.95 for Sunset and 1.12 for Night. The sole 2048² directional shadow map covers a 224 m square around the courtyard in Day and Night, widened to 1000 m at Sunset. The normal bias is 0.048 m or 0.21 m respectively. Both shadow auto-update flags remain off.
+- `js/main.js` enables ACES Filmic and native PCF filtering. Step 4 sets the exposure per preset. The sole 2048² directional shadow map covers a 224 m square around the courtyard in Day and Night, widened to 1000 m at Sunset. The normal bias is 0.048 m or 0.21 m respectively. Both shadow auto-update flags remain off.
 - `js/riwaq.js` uses one apron contact atlas generated from the actual support positions and sampled on the elevated decks. The cached PCF shadows replace the previous fixed sun projection on the apron. `js/minarets.js` and `js/skyline.js` anchor stone shading to the local ground and ledge elevations. `js/masa.js` computes falloff around the rectangular piers and both octagonal column rings in the existing paving shader. The hall and Hijr/Maqam masks use polygon offset and refined falloff. The shared `groundStone` shader fades over 0.62 m at floor level and darkens undersides and cornice creases. These effects add no contact geometry, full-screen passes or shadow lights.
 - The environment is a preset sky approximation. It does not capture nearby moving objects. Contact shading is analytical or precomputed and is not baked into exported GLBs. Shadows have finite resolution, especially at sunset.
 
@@ -101,6 +101,32 @@ The optimized version uses smaller relief maps, shared slab images and single OR
 - All 14 checked views kept their camera transforms. Seven hall and gate routes, keyboard walking, both Hijr entrances and three circuits of the Kaaba in each direction were clear. The Maqam ring stops the visitor. No console or shader errors appeared.
 - One directional light still casts shadows, auto-update stays off, and reselecting a mode does not refresh the map. The Kaaba, Abraj and Riwaq GLB exports ran. The full-complex export was not rerun.
 - The additions cost about 30–40 draw calls and 0.4–0.6 million triangles per view, counting the shadow and mirror passes. **60 FPS on a laptop GPU remains unverified**, because only software rendering was available.
+
+## Phase 2, Step 4 — Atmosphere, bloom hierarchy and colour grading
+
+**Completed. Phase 2 (Steps 1–4) is complete.** Geometry, instance buffers, culling, layouts and teleports are unchanged. The Step 2 fog and exposure figures are historical.
+
+- **Presets** — `PRESETS` in `js/atmosphere.js` holds every value that differs between Day, Sunset and Night. `presetMixer` flattens it once and interpolates into the live uniforms, lights and passes without allocating. Add a new dial to all three presets and to the target list in `createAtmosphere`.
+- **Transitions** — `setMode` switches the sun direction, shadow map and PMREM at once and disposes of the old target. Colours, lamps, bloom, grade and exposure ease over 0.35 s in `render(view, dt)`. Tests that render with `dt = 0` must call `setMode(mode, true)` to skip the fade.
+- **Sky** — One shader blends zenith, mid-sky and a horizon band, with Henyey–Greenstein halos round the sun or moon. The PMREM probe reuses its uniforms. City glow points at the Abraj. The 1,900 stars are one static `Points` draw above the horizon and fade in that glow. Night sky and fog colours are lifted in linear light so that the requested hex values survive the ACES toe.
+- **Light** — The Day sun keeps its 38° elevation because the baked roof, street and piazza shadows depend on it. `roomLight` adds warm ambient light inside the existing hall, Riwaq and Mas’a materials. The shared piazza slab uses a plan of the roof as a mask. It adds no light objects. `skyShare` scales the diffuse sky per preset.
+- **Bloom** — `lampType` tags true sources and `EMISSION` gives their peak radiance and bloom weight. The peak luminance tiers are floodlights, Abraj crescent, crown and green tubes (3–11), then dials, calligraphy, minaret rings, crescents and uplights (1.8–2.2), then chandeliers (1.5). The Maqam gold and Kiswah belt get a faint edge light. The silk gets none.
+
+| Preset | Exposure | Bloom threshold / strength / radius | Fog near / far | Sun / sky fill |
+| --- | ---: | ---: | ---: | ---: |
+| Day | 0.96 | 1.35 / 0.16 / 0.35 | 380 / 2400 | 2.9 / 0.75 |
+| Sunset | 1.04 | 1.15 / 0.30 / 0.48 | 300 / 2100 | 2.6 / 0.55 |
+| Night | 1.16 | 1.02 / 0.48 / 0.60 | 420 / 2500 | 0.48 / 0.35 |
+
+- **Grade** — The vignette, S-curve and shadow/highlight balance run inside `OutputPass`, before tone mapping. This avoids another full-screen pass. A half-step dither hides banding.
+- **Shader hooks** — The wind cloth calls its base material's `onBeforeCompile`, so a wrapped hook can run twice on one shader. Guard any new uniform declaration, as `environmentBaker` does.
+
+### Step 4 checks
+
+- In headless Chromium with SwiftShader, all 629 mesh records and 14 view transforms matched Step 3. All 495 instanced batches kept valid bounds. Walking, hall routes, Hijr, Maqam and tawaf collision passed, and the Kaaba, Abraj and Riwaq GLB exports ran. No console or shader errors appeared.
+- Twelve further mode changes left texture, geometry and program counts unchanged. Shadow auto-update stayed off, one directional light casts shadows, and an interrupted fade settled on the right preset. At a device ratio of 2 the renderer clamped to 1.5 and the composer and bloom sizes matched the drawing buffer.
+- In Day, no Mataf pixel entered the bloom pass.
+- The stars add one draw call at Night. Shader programs rose from 120 to 134. Paired software frame times changed by about +4% at the Mataf and −4% in the hall. **60 FPS on a laptop GPU remains unverified**, and so does the hitch from the shadow and PMREM rebuild when a preset changes.
 
 ## Blender export
 

@@ -7,9 +7,133 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 export const daylight = new THREE.Vector3(-.73, .94, -.96).normalize();
 
-function addSky(scene, sunDirection, phase) {
+const rgb = hex => new THREE.Color(hex);
+// The ACES toe pushes near-black colours down to about a third. Lift them in
+// linear light so the requested night hex values are what reaches the screen.
+const lifted = (hex, gain) => rgb(hex).multiplyScalar(gain);
+const PHASES = {1: 'day', 2: 'sunset', 3: 'night'};
+
+// Every value that differs between the presets, in linear units. A lamp pair
+// is [share of the fitting's own shading kept, emitted level]. The level
+// multiplies the peak radiance of that lamp family in EMISSION below.
+export const PRESETS = {
+  day: {
+    zenith: rgb('#2e6eb8'), mid: rgb('#86b0da'), horizon: rgb('#e8decb'),
+    airDensity: 8.5, midBand: [.06, .60],
+    halo: new THREE.Color(1, .88, .66), haloLobes: [.30, 1.5, 22],
+    cloud: new THREE.Color(1.22, 1.17, 1.12), cloudCover: .42,
+    cityGlow: rgb('#000000'), stars: 0,
+    fog: rgb('#dfdfd9'), fogNear: 380, fogFar: 2400,
+    key: rgb('#fff4de'), keyLevel: 2.9,
+    fillSky: rgb('#b9d7ff'), fillGround: rgb('#d6ccb8'), fillLevel: .75, flood: 0,
+    exposure: .96, bloom: [1.35, .16, .35],
+    vignette: .14, curve: .07,
+    shade: new THREE.Color(1, 1, 1), light: new THREE.Color(1.015, 1, .975),
+    haloSprites: .35, wash: 0, room: .16, skyShare: .30,
+    lamps: {flood: [.55, .02], crescent: [1, .28], emerald: [1, 0], strip: [.25, .62],
+      dial: [.8, 0], script: [.9, 0], gold: [1, 0], ring: [.62, 0], uplight: [.5, 0],
+      lamp: [.22, .36], cove: [.72, 0], maqam: [1, 0], belt: [1, 0]}
+  },
+  sunset: {
+    zenith: rgb('#2d3561'), mid: rgb('#d96c4a'), horizon: rgb('#ffae5c'),
+    airDensity: 9, midBand: [.07, .62],
+    halo: new THREE.Color(1, .42, .13), haloLobes: [.55, 3.2, 20],
+    cloud: new THREE.Color(.86, .30, .22), cloudCover: .55,
+    cityGlow: rgb('#000000'), stars: 0,
+    fog: rgb('#d6946b'), fogNear: 300, fogFar: 2100,
+    key: rgb('#ff8b3d'), keyLevel: 2.6,
+    fillSky: rgb('#6875a8'), fillGround: rgb('#a86a42'), fillLevel: .55, flood: 0,
+    exposure: 1.04, bloom: [1.15, .30, .48],
+    vignette: .17, curve: .09,
+    shade: new THREE.Color(.92, .97, 1.13), light: new THREE.Color(1.04, 1.04, .88),
+    haloSprites: .75, wash: .8, room: .45, skyShare: .85,
+    lamps: {flood: [.8, .16], crescent: [1, .62], emerald: [.8, .45], strip: [.1, .82],
+      dial: [.6, .5], script: [.6, .6], gold: [1, .5], ring: [.3, .65], uplight: [.2, .72],
+      lamp: [.15, .72], cove: [.9, 0], maqam: [1, .5], belt: [1, .5]}
+  },
+  night: {
+    zenith: lifted('#03060f', 3), mid: lifted('#070d1c', 2.6), horizon: lifted('#0c162b', 2.2),
+    airDensity: 5, midBand: [.05, .55],
+    halo: new THREE.Color(.56, .70, 1), haloLobes: [.010, .16, 2.4],
+    cloud: rgb('#000000'), cloudCover: 0,
+    cityGlow: new THREE.Color(.085, .058, .036), stars: 1,
+    fog: lifted('#0a1120', 2.2), fogNear: 420, fogFar: 2500,
+    key: rgb('#8fb2ff'), keyLevel: .48,
+    fillSky: rgb('#1d2d52'), fillGround: rgb('#2c241b'), fillLevel: .35, flood: 9400,
+    exposure: 1.16, bloom: [1.02, .48, .60],
+    vignette: .20, curve: .12,
+    shade: new THREE.Color(.94, .98, 1.06), light: new THREE.Color(1.03, 1, .96),
+    haloSprites: 1, wash: .62, room: 1, skyShare: .70,
+    lamps: {flood: [0, 1], crescent: [.6, 1], emerald: [.06, 1], strip: [0, 1],
+      dial: [0, 1], script: [0, 1], gold: [.7, 1], ring: [0, 1], uplight: [0, 1],
+      lamp: [.12, 1], cove: [1, 0], maqam: [1, 1], belt: [1, 1]}
+  }
+};
+
+// Flatten each preset once, in the order of the live targets. A transition
+// then only interpolates numbers into existing colours, vectors and fields.
+function presetMixer(targets, presets) {
+  const read = (preset, key) => key.split('.').reduce((v, k) => v[k], preset);
+  const pack = preset => Float32Array.from(targets.flatMap(([key]) => {
+    const value = read(preset, key);
+    return typeof value === 'number' ? [value] : value.isColor ? value.toArray() : value;
+  }));
+  const sheets = Object.fromEntries(Object.entries(PHASES).map(([id, name]) => [id, pack(presets[name])]));
+  const now = new Float32Array(sheets[1].length), from = now.slice();
+  const strides = targets.map(([key]) => {
+    const value = read(presets.day, key);
+    return typeof value === 'number' ? 1 : value.isColor ? 3 : value.length;
+  });
+  let target, clock = 1;
+  const FADE = .35;
+  function write(values) {
+    for (let i = 0, at = 0; i < targets.length; at += strides[i++]) {
+      const object = targets[i][1], field = targets[i][2];
+      if (field) object[field] = values[at];
+      else object.fromArray(values, at);
+    }
+  }
+  return {
+    // The probe needs the destination sky even while the view is fading.
+    start(id, instant, bake) {
+      target = sheets[id];
+      write(target);
+      bake();
+      if (instant) { now.set(target); clock = FADE; return; }
+      from.set(now);
+      clock = 0;
+      write(now);
+    },
+    // A slow bake frame must not skip the fade, so cap its contribution.
+    step(dt) {
+      if (clock >= FADE) return false;
+      clock = Math.min(FADE, clock + Math.min(dt, .05));
+      const t = clock / FADE, k = t * t * (3 - 2 * t);
+      for (let i = 0; i < now.length; i++) now[i] = from[i] + (target[i] - from[i]) * k;
+      write(now);
+      return true;
+    }
+  };
+}
+
+// Shared by the dome and the stars so both fade into the same city light.
+const cityLight = /* glsl */`
+  uniform vec3 cityDir;
+  float cityHaze(vec3 d) {
+    float facing = .5 + .5 * dot(normalize(d.xz + 1e-5), cityDir.xz);
+    return exp(-7. * max(0., d.y)) * (.30 + .70 * facing * facing * facing);
+  }`;
+
+function addSky(scene, sunDirection, phase, cityDirection) {
   const material = new THREE.ShaderMaterial({
-    uniforms: { sunDir: {value: sunDirection}, phase },
+    name: 'Makkah sky',
+    uniforms: {
+      sunDir: {value: sunDirection}, cityDir: {value: cityDirection}, phase,
+      zenith: {value: new THREE.Color()}, midSky: {value: new THREE.Color()}, horizon: {value: new THREE.Color()},
+      airDensity: {value: 0}, midBand: {value: new THREE.Vector2()},
+      haloColor: {value: new THREE.Color()}, haloLobes: {value: new THREE.Vector3()},
+      cloudColor: {value: new THREE.Color()}, cloudCover: {value: 0}, cityGlow: {value: new THREE.Color()}
+    },
     side: THREE.BackSide, depthWrite: false,
     vertexShader: /* glsl */`
       varying vec3 ray;
@@ -20,8 +144,11 @@ function addSky(scene, sunDirection, phase) {
       }`,
     fragmentShader: /* glsl */`
       varying vec3 ray;
-      uniform vec3 sunDir;
+      uniform vec3 sunDir, zenith, midSky, horizon, haloColor, haloLobes, cloudColor, cityGlow;
+      uniform vec2 midBand;
+      uniform float airDensity, cloudCover;
       uniform int phase;
+      ${cityLight}
       float hash(vec2 p) {
         vec3 p3 = fract(vec3(p.xyx) * .1031);
         p3 += dot(p3, p3.yzx + 33.33);
@@ -33,56 +160,52 @@ function addSky(scene, sunDirection, phase) {
         return mix(mix(hash(i), hash(i + vec2(1,0)), f.x),
                    mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y);
       }
+      // Henyey-Greenstein forward scattering, normalised to one at the source.
+      float mie(float mu, float g) {
+        float k = 1. - g;
+        return pow(k * k / (1. + g * g - 2. * g * mu), 1.5);
+      }
       void main() {
         vec3 d = normalize(ray);
         float h = max(0., d.y);
-        float mu = max(dot(d, sunDir), 0.);
+        float mu = clamp(dot(d, sunDir), -1., 1.);
         #ifdef COURTYARD_PROBE
           // Sky visibility falls near the colonnade. Short bands of
           // artificial light keep gold readable after the sun goes down.
           float bay = abs(sin(26. * atan(d.z, d.x)));
           float arch = 1. - smoothstep(.80, .94, bay);
-          vec3 paving = phase == 3 ? vec3(.35,.32,.30) :
-                        phase == 2 ? vec3(.71,.36,.18) : vec3(.77,.75,.71);
+          vec3 paving = phase == 3 ? vec3(.35,.28,.19) :
+                        phase == 2 ? vec3(.52,.33,.25) : vec3(.77,.75,.71);
           if (d.y < .145) {
             float row = 1. - smoothstep(.013,.04,abs(d.y-.066));
-            vec3 lamps = vec3(1.,.72,.39) * row * pow(bay,12.) * (phase == 3 ? 6. : 1.6);
+            vec3 lamps = vec3(1.,.62,.235) * row * pow(bay,12.) * (phase == 3 ? 6. : phase == 2 ? 2.4 : .8);
             vec3 arcade = paving * (1. - .95 * arch) + lamps;
             vec3 ground = mix(paving,arcade,smoothstep(-.19,-.075,d.y));
             gl_FragColor = vec4(ground,1.);
             return;
           }
         #endif
-        if (phase == 3) {
-          vec3 sky = mix(vec3(.035,.046,.105), vec3(.003,.005,.011), smoothstep(.0,.44,h));
-          vec2 p = d.xz / (.15 + h) * 135.;
-          float star = smoothstep(.988, 1., hash(floor(p)));
-          sky += star * (1. - smoothstep(.0,.25,length(fract(p) - .5))) * smoothstep(.18,.6,h);
-          sky += vec3(.6,.74,1.) * (.15 * pow(mu, 400.) + 1.8 * smoothstep(.9999,.99997,mu));
-          gl_FragColor = vec4(sky, 1.);
-          return;
+        // Zenith to mid-sky, then the optically thick band at the horizon.
+        float air = exp(-airDensity * h);
+        vec3 sky = mix(mix(midSky, zenith, smoothstep(midBand.x, midBand.y, h)), horizon, air);
+        sky += cityGlow * cityHaze(d);
+        if (cloudCover > .001) {
+          vec2 p = d.xz / (h + .08) * 1.65 + vec2(12.7, 8.4);
+          float cloud = 0., amplitude = .51;
+          for (int i = 0; i < 7; i++) {
+            cloud += amplitude * noise(p);
+            p = mat2(1.65,1.18,-1.18,1.65) * p + 3.6;
+            amplitude *= .51;
+          }
+          float cover = smoothstep(.455,.79,cloud) * smoothstep(.02,.23,h);
+          sky = mix(sky, cloudColor * (.65 + .5 * cloud), cover * cloudCover);
         }
-        vec3 haze = vec3(2.22,1.93,1.74) + vec3(.58,.36,.19) * pow(mu, 5.);
-        vec3 sky = mix(vec3(.075,.29,.68), haze, exp(-6.3 * h));
-        vec2 p = d.xz / (h + .08) * 1.65 + vec2(12.7, 8.4);
-        float cloud = 0., amplitude = .51;
-        for (int i = 0; i < 7; i++) {
-          cloud += amplitude * noise(p);
-          p = mat2(1.65,1.18,-1.18,1.65) * p + 3.6;
-          amplitude *= .51;
-        }
-        float cover = smoothstep(.455,.79,cloud) * smoothstep(.02,.23,h);
-        sky = mix(sky, vec3(2.32,2.18,2.08) * (.65 + cloud * .5), cover * .78);
-        sky += vec3(1.,.86,.63) * (.48 * pow(mu,8.) + 3. * pow(mu,300.)
-             + 30. * smoothstep(.999973,.999994,mu));
-        if (phase == 2) {
-          vec3 dusk = mix(vec3(1.9,.58,.245),vec3(.44,.195,.36),smoothstep(.0,.49,h));
-          sky = mix(dusk,vec3(.088,.058,.21),smoothstep(.36,.92,h));
-          sky = mix(sky,vec3(.76,.28,.245) * (.65 + cloud),cover * .68);
-          sky += vec3(1.,.388,.11) * (.54 * pow(mu,6.) + 2.9 * pow(mu,95.)
-              + 24. * smoothstep(.99988,.99998,mu));
-        }
-        gl_FragColor = vec4(sky,1.);
+        // A broad aerosol lobe thickens near the horizon. The tight lobe is
+        // the corona, and only the disc itself carries a bloom weight.
+        float disc = smoothstep(.99990,.99998,mu);
+        sky += haloColor * (haloLobes.x * mie(mu,.70) * (.55 + .9 * air)
+                          + haloLobes.y * mie(mu,.965) + haloLobes.z * disc);
+        gl_FragColor = vec4(sky, 1. - .035 * disc);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
@@ -97,10 +220,63 @@ function addSky(scene, sunDirection, phase) {
   return material;
 }
 
+// One static draw of point stars at infinity, all above the horizon line.
+// Extinction is evaluated per star: none survive in haze or city light.
+function addStars(scene, sky, renderer) {
+  const count = 1900, position = new Float32Array(count * 3), look = new Float32Array(count * 4);
+  let seed = 90127;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  for (let i = 0; i < count; i++) {
+    const y = .05 + .95 * random(), a = random() * Math.PI * 2, r = Math.sqrt(1 - y * y);
+    position.set([r * Math.cos(a), y, r * Math.sin(a)], i * 3);
+    // Few bright stars and many faint ones, from cool blue to pale amber.
+    const magnitude = Math.pow(random(), 5), warmth = random();
+    look.set([.72 + .28 * warmth, .84 + .06 * warmth, 1 - .22 * warmth, magnitude], i * 4);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  geometry.setAttribute('look', new THREE.BufferAttribute(look, 4));
+  const level = {value: 0}, pixels = {value: 1};
+  const stars = new THREE.Points(geometry, new THREE.ShaderMaterial({
+    name: 'Makkah stars', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: {level, pixels, cityDir: sky.uniforms.cityDir, sunDir: sky.uniforms.sunDir},
+    vertexShader: /* glsl */`
+      attribute vec4 look;
+      uniform float level, pixels;
+      uniform vec3 sunDir;
+      varying vec3 tint;
+      ${cityLight}
+      void main() {
+        vec4 clip = projectionMatrix * vec4(mat3(viewMatrix) * position * 1400., 1.);
+        gl_Position = clip.xyww;
+        gl_PointSize = pixels * (1.35 + 1.5 * look.a);
+        float clear = smoothstep(.07,.36,position.y) * (1. - smoothstep(.02,.16,cityHaze(position)));
+        clear *= 1. - smoothstep(.9985,.9996,dot(position,sunDir));
+        tint = look.rgb * (.10 + 1.25 * look.a) * clear * level;
+      }`,
+    fragmentShader: /* glsl */`
+      varying vec3 tint;
+      void main() {
+        float r = length(gl_PointCoord - .5);
+        gl_FragColor = vec4(tint * (1. - smoothstep(.22,.5,r)), 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  }));
+  stars.name = 'Makkah starfield';
+  stars.frustumCulled = false;
+  stars.renderOrder = 11;
+  stars.layers.set(2);
+  stars.layers.enable(4);
+  stars.onBeforeRender = () => { pixels.value = renderer.getPixelRatio(); };
+  scene.add(stars);
+  return {level, stars};
+}
+
 // Reuse the visible sky's sun, moon, clouds and horizon in linear HDR.
 // Only the probe sees the bright courtyard below and the shaded arcade
 // between ground and sky. No site geometry enters the six capture faces.
-function environmentBaker(renderer, scene, sky, phase) {
+function environmentBaker(renderer, scene, sky, phase, skyShare) {
   const generator = new THREE.PMREMGenerator(renderer);
   const capture = new THREE.Scene();
   const dome = new THREE.Mesh(new THREE.SphereGeometry(4, 24, 12), new THREE.ShaderMaterial({
@@ -132,8 +308,11 @@ function environmentBaker(renderer, scene, sky, phase) {
     m.customProgramCacheKey = () => program;
     m.onBeforeCompile = function(shader, renderer) {
       compile.call(this, shader, renderer);
-      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>',
-        'iblIrradiance *= .30;\n#include <lights_fragment_end>');
+      // Wind cloth calls its base material's hook, which may be wrapped too.
+      if (shader.uniforms.skyShare) return;
+      shader.uniforms.skyShare = skyShare;
+      shader.fragmentShader = 'uniform float skyShare;\n' + shader.fragmentShader.replace('#include <lights_fragment_end>',
+        'iblIrradiance *= skyShare;\n#include <lights_fragment_end>');
     };
     finishes.add(m);
   });
@@ -198,42 +377,57 @@ export function groundStone(root, names, floors, ledges) {
 // These are distinct material batches in the existing instanced assemblies.
 // Only tag luminous parts. In particular the marble, mirrored floor, metal
 // fittings and daylight sky must never seed the blur, even at HDR peaks.
-function lampType({name, material: m}) {
+function lampType({name, parent, material: m}) {
   if (!m?.color || m.transparent) return;
-  const color = m.color.getHex();
+  const color = m.color.getHex(), plain = m.isMeshBasicMaterial && !m.map;
   if (name.includes('recessed uplights')) return m.isMeshBasicMaterial ? 'uplight' : undefined;
   if (name.startsWith('Royal Clock Tower')) {
     if (name.endsWith('clock dial')) return 'dial';
     if (name.endsWith('Allah calligraphy')) return 'script';
-    if (name.endsWith('golden crescent')) return 'gold';
+    if (name.endsWith('golden crescent')) return 'crescent';
     if (color === 0x115c93 || color === 0xeafffd) return 'emerald';
   }
   if (name === 'Ribbed cupolas and golden crescent finials' && color === 0xffc352) return 'gold';
-  if (name === 'Twin floodlight masts' && m.isMeshBasicMaterial) return 'flood';
+  if (name === 'Open octagonal minaret balconies' && plain) return 'ring';
+  if (name === 'Twin floodlight masts' && plain) return 'flood';
   if (name.endsWith('emerald ribs') && m.emissive?.getHex() === 0x00ff58) return 'strip';
-  if (/chandelier|brass lantern/i.test(name) &&
-      ((m.isMeshBasicMaterial && !m.map) || m.emissiveIntensity > 0 && m.emissive.r > .8)) return 'lamp';
+  if (name === 'Hizam • Qandil • plaques' && parent?.name === 'Silk and embroidery') return 'belt';
+  if (parent?.name.startsWith('Maqam • ') && color === 0xedb450) return 'maqam';
+  if (parent?.name === 'Hijr • brass lantern' && m.emissiveIntensity > 2) return 'lamp';
+  const glowing = plain || m.emissiveIntensity > 0 && m.emissive?.r > .8 && !m.emissiveMap;
+  if (!glowing) return;
+  if (/chandelier|brass lantern|sconces|pendants|piazza poles/i.test(name)) return 'lamp';
+  // Long concealed strips dim by day without seeding any bloom.
+  if (/mashrabiya|recessed screens|passage supports|Ablaq portals|granite entrance|wall lamps|luminous capitals/.test(name) ||
+      name.startsWith('Royal Clock Tower')) return 'cove';
 }
 
-function illuminate(scene, night, phase) {
+// Peak scene radiance at level 1, with the bloom weight beside it. The three
+// tiers have luminances of about 3-11, 1.8-2.2 and 1.5 or lower. Broad panels
+// need a smaller scattered fraction than pin lights to look equally strong.
+const EMISSION = {
+  flood: ['vec3(12.6,11.1,8.1)', .80],
+  crescent: ['vec3(6.2,3.0,.42)', .32],
+  emerald: ['vec3(.012,4.2,1.15)', .045],
+  strip: ['vec3(.02,4.1,1.05)', .13],
+  dial: ['max(2.05 * diffuseColor.rgb - .22, vec3(0.))', .030],
+  script: [`mix(.055 * diffuseColor.rgb, vec3(4.1,1.75,.16),
+    smoothstep(.06,.34,diffuseColor.r - diffuseColor.b) * (1. - smoothstep(.19,.48,diffuseColor.b)))`, .065],
+  gold: ['vec3(3.9,1.72,.22)', .30],
+  ring: ['vec3(3.3,1.95,.72)', .16],
+  uplight: ['vec3(3.6,1.95,.75)', .20],
+  lamp: ['vec3(2.35,1.38,.50)', .115],
+  cove: ['vec3(0.)', 0],
+  // Reflective gold picks up a faint edge light. The silk has none.
+  maqam: ['vec3(.34,.19,.045) * (.35 + .65 * rim)', .05],
+  belt: ['vec3(1.05,.58,.13) * rim * metalnessFactor', .04]
+};
+
+function illuminate(scene) {
   // An opaque source stores its bloom weight in the alpha of the FP16
   // target. Depth testing then masks it for free, including behind arches.
   // No extra scene traversal or second geometry pass is needed each frame.
-  const emission = {
-    dial: 'outgoingLight += night * max(1.18 * diffuseColor.rgb - .16, vec3(0.));',
-    script: `float ink = smoothstep(.06,.34,diffuseColor.r - diffuseColor.b)
-                  * (1. - smoothstep(.19,.48,diffuseColor.b));
-             outgoingLight = mix(outgoingLight, .055 * diffuseColor.rgb + ink * vec3(4.,1.74,.13), night);`,
-    gold: 'outgoingLight += night * vec3(4.8,2.14,.25);',
-    emerald: 'outgoingLight = mix(outgoingLight, .06 * outgoingLight + vec3(.006,2.14,.54), night);',
-    flood: 'outgoingLight += night * vec3(13.,13.,12.6);',
-    strip: 'outgoingLight += vec3(.0,1.5,.33);',
-    lamp: 'outgoingLight += (1.15 + night * 2.4) * vec3(1.,.71,.34);',
-    // Unlit frosted glass by day, a crisp warm lens at sunset and night.
-    uplight: 'outgoingLight *= lightPhase == 1 ? .52 : lightPhase == 2 ? 3.1 : 3.9;'
-  };
-  // Broad luminous panels need a smaller scattered fraction than pin lights.
-  const scatter = {dial:.022, script:.065, gold:.45, emerald:.09, flood:.9, strip:.14, lamp:.135, uplight:.2};
+  const levels = Object.fromEntries(Object.keys(EMISSION).map(type => [type, new THREE.Vector2(1, 0)]));
   const cache = new Map();
   scene.traverse(mesh => {
     if (!mesh.isMesh) return;
@@ -242,24 +436,103 @@ function illuminate(scene, night, phase) {
     const source = mesh.material;
     const key = type + source.id;
     if (!cache.has(key)) {
+      const [radiance, scatter] = EMISSION[type];
       const material = source.clone();
       const compile = source.onBeforeCompile;
       const program = source.customProgramCacheKey() + '-light-' + type;
       material.customProgramCacheKey = () => program;
       material.onBeforeCompile = (shader, renderer) => {
         compile.call(source, shader, renderer);
-        shader.uniforms.night = night;
-        shader.uniforms.lightPhase = phase;
-        shader.fragmentShader = 'uniform float night; uniform int lightPhase;\n' + shader.fragmentShader.replace(
+        shader.uniforms.lampLevel = {value: levels[type]};
+        shader.fragmentShader = 'uniform vec2 lampLevel;\n' + shader.fragmentShader.replace(
           '#include <opaque_fragment>', `
-          ${emission[type]}
+          ${radiance.includes('rim') ? 'float rim = pow(1. - abs(dot(normal, normalize(vViewPosition))), 2.);' : ''}
+          outgoingLight = lampLevel.x * outgoingLight + lampLevel.y * ${radiance};
           #include <opaque_fragment>
-          gl_FragColor.a = 1. - ${scatter[type]};`);
+          gl_FragColor.a = 1. - ${scatter.toFixed(3)};`);
       };
       cache.set(key, material);
     }
     mesh.material = cache.get(key);
   });
+  return levels;
+}
+
+// The halls lie outside the courtyard shadow square, and no single sky fill
+// suits both a moonlit piazza and a lit room. Give roofed surfaces a warm
+// ambient from their own fittings, inside the existing material shaders.
+// This adds no light objects. The shared piazza slab uses a plan of the roof.
+function roofPlan(roof) {
+  const n = 512, position = roof.geometry.attributes.position, index = roof.geometry.index;
+  roof.geometry.computeBoundingBox();
+  const {min, max} = roof.geometry.boundingBox;
+  const span = Math.max(max.x - min.x, max.z - min.z) + 24;
+  const x0 = (min.x + max.x - span) / 2, z0 = (min.z + max.z - span) / 2;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = n;
+  const c = canvas.getContext('2d');
+  c.fillStyle = '#000'; c.fillRect(0, 0, n, n);
+  c.fillStyle = c.strokeStyle = '#fff';
+  c.beginPath();
+  for (let i = 0; i < (index?.count ?? position.count); i += 3) {
+    const corner = [0, 1, 2].map(k => index ? index.getX(i + k) : i + k);
+    if (corner.some(k => position.getY(k) < max.y - .01)) continue;
+    corner.forEach((k, j) => c[j ? 'lineTo' : 'moveTo'](
+      (position.getX(k) - x0) / span * n, (position.getZ(k) - z0) / span * n));
+    c.closePath();
+  }
+  c.fill(); c.stroke();
+  const map = new THREE.CanvasTexture(canvas);
+  map.name = 'Roof plan';
+  map.flipY = false;
+  return {map, frame: new THREE.Vector3(x0, z0, 1 / span)};
+}
+
+function roomLight(scene) {
+  const level = {value: 0}, variants = new Map();
+  const plan = roofPlan(scene.getObjectByName('Outer passage roof'));
+  // Ambient strength, share of unshadowed outdoor light removed, masked.
+  const HALL = [1, .85, false], RIWAQ = [.55, 0, false], MASA = [.30, 0, false], SLAB = [1, .85, true];
+  const riwaq = new Set(), masa = new Set();
+  scene.getObjectByName('Riwaq').traverse(mesh => riwaq.add(mesh));
+  scene.getObjectByName('Zone 2 • Mas’a').traverse(mesh => masa.add(mesh));
+  scene.traverse(mesh => {
+    const source = mesh.material;
+    if (!source?.isMeshStandardMaterial || source.transparent) return;
+    const room = mesh.name === 'Veined marble outer piazza' ? SLAB : mesh.name.startsWith('Zone 1 •') ? HALL :
+      riwaq.has(mesh) ? RIWAQ : masa.has(mesh) ? MASA : null;
+    if (!room) return;
+    const [strength, shelter, masked] = room, key = source.id + ':' + strength + masked;
+    if (!variants.has(key)) {
+      const m = source.clone(), compile = source.onBeforeCompile;
+      const program = source.customProgramCacheKey() + '-room' + (masked ? '-plan' : '');
+      m.customProgramCacheKey = () => program;
+      m.onBeforeCompile = (shader, renderer) => {
+        compile.call(source, shader, renderer);
+        shader.uniforms.roomLevel = level;
+        shader.uniforms.roomShare = {value: new THREE.Vector2(strength, shelter)};
+        if (masked) {
+          shader.uniforms.roofMap = {value: plan.map};
+          shader.uniforms.roofFrame = {value: plan.frame};
+          shader.vertexShader = 'varying vec2 vRoof; uniform vec3 roofFrame;\n' + shader.vertexShader.replace(
+            '#include <project_vertex>', `#include <project_vertex>
+            vRoof = ((modelMatrix * vec4(transformed, 1.)).xz - roofFrame.xy) * roofFrame.z;`);
+        }
+        shader.fragmentShader = 'uniform float roomLevel; uniform vec2 roomShare;\n' +
+          (masked ? 'uniform sampler2D roofMap; varying vec2 vRoof;\n' : '') +
+          shader.fragmentShader.replace('#include <lights_fragment_end>', `
+          float room = roomLevel * ${masked ? 'texture2D(roofMap, vRoof).r' : '1.'};
+          // Fittings hang overhead and pale floors return part of the light.
+          irradiance += room * roomShare.x * vec3(1.18,.80,.43) * (.72 + .28 * dot(normal, viewMatrix[1].xyz));
+          #include <lights_fragment_end>
+          reflectedLight.directDiffuse *= 1. - room * roomShare.y;
+          reflectedLight.directSpecular *= 1. - room * roomShare.y;`);
+      };
+      variants.set(key, m);
+    }
+    mesh.material = variants.get(key);
+  });
+  return level;
 }
 
 const shadowCasters = new Set([
@@ -276,11 +549,14 @@ const dayOverlays = new Set(['Shaded piazza and entrance recesses',
   'Roof and lantern shadows', 'Piazza contact shadows']);
 
 export function createAtmosphere(scene, renderer, camera) {
-  const phase = {value: 0}, night = {value: 0};
+  const phase = {value: 0};
   const direction = daylight.clone();
-  const sky = addSky(scene, direction, phase);
+  // City light gathers around the Clock Tower base, seen from the Mataf.
+  const city = scene.getObjectByName('Abraj Al Bait').position.clone().setY(0).normalize();
+  const sky = addSky(scene, direction, phase, city);
+  const {level: starLevel, stars} = addStars(scene, sky, renderer);
   scene.background = new THREE.Color();
-  scene.fog = new THREE.Fog(0xe4d5ca, 350, 2200);
+  scene.fog = new THREE.Fog(0xffffff, 380, 2400);
   const sun = new THREE.DirectionalLight();
   const fill = new THREE.HemisphereLight();
   sun.layers.enable(5);
@@ -291,7 +567,7 @@ export function createAtmosphere(scene, renderer, camera) {
   shadow.mapSize.set(2048, 2048);
   shadow.autoUpdate = false;
   shadow.camera.layers.enable(3);
-  const overlays = [], washes = new Set();
+  const overlays = [], washes = new Set(), sprites = new Map();
   scene.traverse(mesh => {
     if (!mesh.isMesh) return;
     if (shadowCasters.has(mesh.name)) {
@@ -318,6 +594,8 @@ export function createAtmosphere(scene, renderer, camera) {
     }
     if (dayOverlays.has(mesh.name)) overlays.push(mesh);
     if (mesh.material.name === 'Uplight wash') washes.add(mesh);
+    else if (mesh.material.blending === THREE.AdditiveBlending && mesh.material.isMeshBasicMaterial)
+      sprites.set(mesh.material, mesh.material.opacity);
     if (['Veined marble outer piazza', 'Outer passage roof', 'Gallery roof outside the Mataf',
         'Continuous gallery decks'].includes(mesh.name)) mesh.receiveShadow = true;
   });
@@ -325,18 +603,19 @@ export function createAtmosphere(scene, renderer, camera) {
   // Two broad inward cones stand in for the opposing banks of roof lamps.
   // Keep the light count stable through time changes to reuse compiled shaders.
   const floods = [-1, 1].map(sign => {
-    const light = new THREE.SpotLight(0xfff9f0, 0, 150, 1.01, .74, 2);
+    const light = new THREE.SpotLight(0xffcf85, 0, 150, 1.01, .74, 2);
     light.position.set(sign * 43, 36, sign * 33);
     scene.add(light, light.target);
     return light;
   });
   groundStone(scene.getObjectByName('Kaaba precinct'),
     new Set(['Hijr • curved ashlar and coping','Octagonal marble and granite pedestal']), [0], [.8]);
-  illuminate(scene, night, phase);
-  const bake = environmentBaker(renderer, scene, sky, phase);
+  const lamps = illuminate(scene), room = roomLight(scene);
+  const skyShare = {value: 0};
+  const bake = environmentBaker(renderer, scene, sky, phase, skyShare);
   const composer = new EffectComposer(renderer);
   const renderPass = new RenderPass(scene, camera);
-  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), .42, .55, 1.05);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), .16, .35, 1.35);
   const filter = bloom.materialHighPassFilter;
   // A single non-finite HDR reflection would otherwise propagate across all
   // five blur scales. Reject it before doing any luminance arithmetic.
@@ -348,40 +627,90 @@ export function createAtmosphere(scene, renderer, camera) {
     float v = luminance(texel.rgb);
     texel.rgb *= clamp(1. - texel.a, 0., 1.);`);
   const output = new OutputPass();
-  output.material.fragmentShader = output.material.fragmentShader.replace(
-    '// tone mapping', 'gl_FragColor.a = 1.;\n // tone mapping');
+  // Grade inside the output pass. It already reads every pixel once, so the
+  // vignette, curve and colour balance need no additional full-screen pass.
+  const grade = {
+    gradeVignette: {value: 0}, gradeCurve: {value: 0},
+    gradeShade: {value: new THREE.Color()}, gradeLight: {value: new THREE.Color()}
+  };
+  Object.assign(output.uniforms, grade);
+  output.material.fragmentShader = output.material.fragmentShader
+    .replace('void main() {', `
+      uniform float gradeVignette, gradeCurve;
+      uniform vec3 gradeShade, gradeLight;
+      vec3 colourGrade(vec3 c, vec2 uv) {
+        c = max(c, vec3(0.));
+        // S-curve about middle grey in a bounded log-like space. Black and
+        // the HDR peaks stay fixed, only the slope through the mids rises.
+        vec3 x = c / (c + .18);
+        x += gradeCurve * 4. * x * (1. - x) * (x - .5);
+        c = .18 * x / max(vec3(1e-4), 1. - x);
+        float tone = dot(c, vec3(.2126,.7152,.0722));
+        c *= mix(gradeShade, gradeLight, smoothstep(.02,.55,tone));
+        vec2 edge = uv - .5;
+        return c * (1. - gradeVignette * smoothstep(.18,1.,2. * dot(edge,edge)));
+      }
+      void main() {`)
+    .replace('// tone mapping', `gl_FragColor = vec4(colourGrade(gl_FragColor.rgb, vUv), 1.);
+      // tone mapping`)
+    // Half a code value of ordered noise hides banding in the night sky.
+    .replace(/}\s*$/, `
+      gl_FragColor.rgb += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715)))) - .5) / 255.;
+    }`);
   composer.addPass(renderPass);
   composer.addPass(bloom);
   composer.addPass(output);
   composer.addPass(new FXAAPass()); // edge filtering in display space
 
+  const u = sky.uniforms, bloomDials = {
+    fromArray(values, at) {
+      bloom.threshold = values[at]; bloom.strength = values[at + 1]; bloom.radius = values[at + 2];
+    }
+  };
+  const live = {sprites: 1, wash: 0};
+  const mixer = presetMixer([
+    ['zenith', u.zenith.value], ['mid', u.midSky.value], ['horizon', u.horizon.value],
+    ['airDensity', u.airDensity, 'value'], ['midBand', u.midBand.value],
+    ['halo', u.haloColor.value], ['haloLobes', u.haloLobes.value],
+    ['cloud', u.cloudColor.value], ['cloudCover', u.cloudCover, 'value'],
+    ['cityGlow', u.cityGlow.value], ['stars', starLevel, 'value'],
+    ['fog', scene.fog.color], ['fog', scene.background],
+    ['fogNear', scene.fog, 'near'], ['fogFar', scene.fog, 'far'],
+    ['key', sun.color], ['keyLevel', sun, 'intensity'],
+    ['fillSky', fill.color], ['fillGround', fill.groundColor], ['fillLevel', fill, 'intensity'],
+    ...floods.map(light => ['flood', light, 'intensity']),
+    ['exposure', renderer, 'toneMappingExposure'], ['bloom', bloomDials],
+    ['vignette', grade.gradeVignette, 'value'], ['curve', grade.gradeCurve, 'value'],
+    ['shade', grade.gradeShade.value], ['light', grade.gradeLight.value],
+    ['room', room, 'value'], ['skyShare', skyShare, 'value'], ['haloSprites', live, 'sprites'], ['wash', live, 'wash'],
+    ...Object.entries(lamps).map(([type, level]) => ['lamps.' + type, level])
+  ], PRESETS);
+  const spriteList = [...sprites], washList = [...washes];
+  function settle() {
+    for (let i = 0; i < spriteList.length; i++) spriteList[i][0].opacity = spriteList[i][1] * live.sprites;
+    for (let i = 0; i < washList.length; i++) {
+      washList[i].visible = live.wash > .002;
+      washList[i].material.opacity = live.wash;
+    }
+    stars.visible = starLevel.value > .002;
+  }
+
   const buttons = document.querySelectorAll('[data-light]');
-  function setMode(value) {
+  // Shadows, reflections and the sun position switch at once. Colours,
+  // lamps, bloom, grading and exposure then ease over 0.35 s in render().
+  function setMode(value, instant = false) {
     if (value === phase.value || !Number.isInteger(value) || value < 1 || value > 3) return;
-    const dusk = value === 2, dark = value === 3;
+    const dusk = value === 2;
     phase.value = value;
-    night.value = dark ? 1 : 0;
-    scene.background.set(dark ? 0x040711 : dusk ? 0xf1a078 : 0xe3dcd1);
-    scene.fog.color.set(dark ? 0x0e1632 : dusk ? 0xbd7981 : 0xe4d5ca);
-    renderer.toneMappingExposure = dark ? 1.12 : dusk ? .95 : 1;
     direction.copy(daylight);
     if (dusk) direction.set(.41, .37, .91).normalize();
-    bake();
+    mixer.start(value, instant, bake);
+    settle();
     sun.position.copy(direction).multiplyScalar(dusk ? 820 : 225);
-    sun.color.set(dark ? 0x99baff : dusk ? 0xff8c42 : 0xfff8eb);
-    sun.intensity = dark ? .38 : dusk ? 4.3 : 3.05;
-    fill.color.set(dark ? 0x96b5ff : dusk ? 0xe3d3ff : 0xc7e0ff);
-    fill.groundColor.set(dark ? 0xffd4a4 : dusk ? 0xffc195 : 0xffe5cb);
-    fill.intensity = dark ? .44 : dusk ? .94 : 1.31;
-    for (const flood of floods) flood.intensity = dark ? 8050 : 0;
 
     // Capture one shadow map for this light direction. Cloth motion stays
     // in the visible and reflected passes without invalidating the cache.
     for (const mesh of overlays) mesh.visible = value === 1;
-    for (const mesh of washes) {
-      mesh.visible = value !== 1;
-      mesh.material.opacity = dark ? .62 : .8;
-    }
     const r = dusk ? 500 : 112;
     Object.assign(shadow.camera, {left:-r, right:r, top:r, bottom:-r, near:10, far:dusk ? 1560 : 440});
     shadow.camera.updateProjectionMatrix();
@@ -397,16 +726,19 @@ export function createAtmosphere(scene, renderer, camera) {
     if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
     if (/^(Digit|Numpad)[123]$/.test(event.code)) setMode(Number(event.code.at(-1)));
   });
-  setMode(1);
+  setMode(1, true);
   const size = new THREE.Vector2();
   return {
     get mode() { return phase.value; },
+    composer,
     setMode,
     resize() {
       renderer.getDrawingBufferSize(size);
       composer.setSize(size.x, size.y);
+      bloom.resolution.set(size.x, size.y);
     },
     render(view, dt) {
+      if (mixer.step(dt)) settle();
       renderPass.camera = view;
       composer.render(dt);
     }

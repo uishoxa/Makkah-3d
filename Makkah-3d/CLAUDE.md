@@ -10,10 +10,11 @@ The full project guide is imported here:
 - Keep all walkable floor meshes registered with `js/controls.js`.
 - Build repeated detail with `THREE.InstancedMesh`. After writing transforms call `finishInstances` (`js/instances.js`), with `frustumCulled = false` for room-spanning batches.
 - Keep `shadowMap.autoUpdate = false`, the full draw distance and one shadow-casting light. The target is 60 FPS on a laptop GPU, which has not been measured on real hardware.
-- Keep the Step 1 PBR textures, Step 2 PMREM reflections and contact shading, and Step 3 macro tint and fittings.
+- Keep the Step 1 PBR textures, Step 2 PMREM reflections and contact shading, Step 3 macro tint and fittings, and Step 4 presets, bloom tiers and grade.
+- Change lighting only through `PRESETS` and `EMISSION` in `js/atmosphere.js`. Only tagged light sources may bloom.
 - Check for zero console errors before committing.
 
 ## Status
 
 - Zones 1–4: complete.
-- Phase 2, Step 1 (PBR surfaces), Step 2 (reflections and contact shading) and **Step 3 (macro breakup and micro-details)**: complete.
+- **Phase 2 (Steps 1–4): complete.** Step 1 PBR surfaces, Step 2 reflections and contact shading, Step 3 macro breakup and micro-details, Step 4 atmosphere, bloom and colour grading.
