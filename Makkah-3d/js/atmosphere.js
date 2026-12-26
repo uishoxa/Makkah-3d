@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
+import { dials } from './dials.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 export const daylight = new THREE.Vector3(-.73, .94, -.96).normalize();
@@ -29,10 +30,11 @@ export const PRESETS = {
     exposure: .96, bloom: [1.35, .16, .35],
     vignette: .14, curve: .07,
     shade: new THREE.Color(1, 1, 1), light: new THREE.Color(1.015, 1, .975),
-    haloSprites: .35, wash: 0, room: .16, hallFill: [1.78, 1.60, 1.30], skyShare: .30,
+    haloSprites: .35, bounce: .34, bounceTint: rgb('#ffdfae'), windows: .06, beacon: 0, haze: .55,
+    wash: 0, room: .16, hallFill: [1.78, 1.60, 1.30], skyShare: .30,
     lamps: {flood: [.55, .02], crescent: [1, .28], emerald: [1, 0], strip: [.25, .62],
       dial: [.8, 0], script: [.9, 0], gold: [1, 0], ring: [.62, 0], uplight: [.5, 0],
-      lamp: [.22, .36], cove: [.72, 0], maqam: [1, 0], belt: [1, 0]}
+      lamp: [.22, .36], cove: [.72, 0], step: [.55, 0], maqam: [1, 0], belt: [1, 0]}
   },
   sunset: {
     zenith: rgb('#2d3561'), mid: rgb('#d96c4a'), horizon: rgb('#ffae5c'),
@@ -46,10 +48,11 @@ export const PRESETS = {
     exposure: 1.04, bloom: [1.15, .30, .48],
     vignette: .17, curve: .09,
     shade: new THREE.Color(.92, .97, 1.13), light: new THREE.Color(1.04, 1.04, .88),
-    haloSprites: .75, wash: .8, room: .45, hallFill: [1.46, 1.14, .72], skyShare: .85,
+    haloSprites: .75, bounce: .95, bounceTint: rgb('#ffab57'), windows: .72, beacon: .45, haze: .75,
+    wash: .8, room: .45, hallFill: [1.46, 1.14, .72], skyShare: .85,
     lamps: {flood: [.8, .16], crescent: [1, .62], emerald: [.8, .45], strip: [.1, .82],
       dial: [.6, .5], script: [.6, .6], gold: [1, .5], ring: [.3, .65], uplight: [.2, .72],
-      lamp: [.15, .72], cove: [.9, 0], maqam: [1, .5], belt: [1, .5]}
+      lamp: [.15, .72], cove: [.9, 0], step: [.2, .7], maqam: [1, .5], belt: [1, .5]}
   },
   night: {
     zenith: lifted('#03060f', 3), mid: lifted('#070d1c', 2.6), horizon: lifted('#0c162b', 2.2),
@@ -63,10 +66,11 @@ export const PRESETS = {
     exposure: 1.16, bloom: [1.02, .48, .60],
     vignette: .20, curve: .12,
     shade: new THREE.Color(.94, .98, 1.06), light: new THREE.Color(1.03, 1, .96),
-    haloSprites: 1, wash: .62, room: 1, hallFill: [1.22, .84, .46], skyShare: .70,
+    haloSprites: 1, bounce: 1.25, bounceTint: rgb('#ffbd62'), windows: 1, beacon: 1, haze: .50,
+    wash: .62, room: 1, hallFill: [1.22, .84, .46], skyShare: .70,
     lamps: {flood: [0, 1], crescent: [.6, 1], emerald: [.06, 1], strip: [0, 1],
       dial: [0, 1], script: [0, 1], gold: [.7, 1], ring: [0, 1], uplight: [0, 1],
-      lamp: [.12, 1], cove: [1, 0], maqam: [1, 1], belt: [1, 1]}
+      lamp: [.12, 1], cove: [1, 0], step: [0, 1], maqam: [1, 1], belt: [1, 1]}
   }
 };
 
@@ -273,6 +277,35 @@ function addStars(scene, sky, renderer) {
   return {level, stars};
 }
 
+// Three open rings of haze stand between the mosque and the ridges. Each is
+// densest at the valley floor and shares the live fog colour, so successive
+// ranges separate by distance without any volumetric pass.
+function addHaze(scene) {
+  for (const [radius, top, strength] of [[640, 135, .20], [1010, 215, .26], [1460, 330, .30]]) {
+    const geometry = new THREE.CylinderGeometry(radius, radius, top + 30, 96, 1, true);
+    const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+      name: 'Valley haze', transparent: true, depthWrite: false, side: THREE.BackSide,
+      uniforms: {tint: {value: scene.fog.color}, level: dials.haze, strength: {value: strength}},
+      vertexShader: `varying float rise;
+        void main() { rise = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+      fragmentShader: `varying float rise;
+        uniform vec3 tint; uniform float level, strength;
+        void main() {
+          float fall = 1. - smoothstep(.12, 1., rise);
+          gl_FragColor = vec4(tint, level * strength * fall * fall);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`
+    }));
+    mesh.name = 'Valley haze ' + radius;
+    mesh.position.y = top / 2 - 15;
+    mesh.renderOrder = 12 - radius / 1000;
+    mesh.frustumCulled = false;
+    mesh.layers.set(2);
+    scene.add(mesh);
+  }
+}
+
 // Reuse the visible sky's sun, moon, clouds and horizon in linear HDR.
 // Only the probe sees the bright courtyard below and the shaded arcade
 // between ground and sky. No site geometry enters the six capture faces.
@@ -392,9 +425,10 @@ function lampType({name, parent, material: m}) {
   if (name === 'Twin floodlight masts' && plain) return 'flood';
   if (name.endsWith('emerald ribs') && m.emissive?.getHex() === 0x00ff58) return 'strip';
   if (name === 'Hizam • Qandil • plaques' && parent?.name === 'Silk and embroidery') return 'belt';
-  if (parent?.name.startsWith('Maqam • ') && color === 0xedb450) return 'maqam';
+  if (parent?.name.startsWith('Maqam • ') && (color === 0xedb450 || color === 0xf0b84e)) return 'maqam';
   if (parent?.name === 'Hijr • brass lantern' && m.emissiveIntensity > 2) return 'lamp';
   if (m.name === 'Recessed gallery light') return 'cove';
+  if (name.endsWith('recessed step lights')) return plain ? 'step' : undefined;
   const glowing = plain || m.emissiveIntensity > 0 && m.emissive?.r > .8 && !m.emissiveMap;
   if (!glowing) return;
   if (/chandelier|brass lantern|sconces|pendants|piazza poles/i.test(name)) return 'lamp';
@@ -419,6 +453,7 @@ const EMISSION = {
   uplight: ['vec3(3.6,1.95,.75)', .20],
   lamp: ['vec3(2.35,1.38,.50)', .115],
   cove: ['vec3(0.)', 0],
+  step: ['vec3(2.5,1.52,.60)', .10],
   // Reflective gold picks up a faint edge light. The silk has none.
   maqam: ['vec3(.34,.19,.045) * (.35 + .65 * rim)', .05],
   belt: ['vec3(1.05,.58,.13) * rim * metalnessFactor', .04]
@@ -444,11 +479,13 @@ function illuminate(scene) {
       material.customProgramCacheKey = () => program;
       material.onBeforeCompile = (shader, renderer) => {
         compile.call(source, shader, renderer);
+        const beacon = type === 'crescent';
         shader.uniforms.lampLevel = {value: levels[type]};
-        shader.fragmentShader = 'uniform vec2 lampLevel;\n' + shader.fragmentShader.replace(
+        if (beacon) shader.uniforms.lampPulse = dials.pulse;
+        shader.fragmentShader = (beacon ? 'uniform float lampPulse;\n' : '') + 'uniform vec2 lampLevel;\n' + shader.fragmentShader.replace(
           '#include <opaque_fragment>', `
           ${radiance.includes('rim') ? 'float rim = pow(1. - abs(dot(normal, normalize(vViewPosition))), 2.);' : ''}
-          outgoingLight = lampLevel.x * outgoingLight + lampLevel.y * ${radiance};
+          outgoingLight = lampLevel.x * outgoingLight + lampLevel.y * ${beacon ? 'lampPulse * ' : ''}${radiance};
           #include <opaque_fragment>
           gl_FragColor.a = 1. - ${scatter.toFixed(3)};`);
       };
@@ -559,6 +596,9 @@ export function createAtmosphere(scene, renderer, camera) {
   // City light gathers around the Clock Tower base, seen from the Mataf.
   const city = scene.getObjectByName('Abraj Al Bait').position.clone().setY(0).normalize();
   const sky = addSky(scene, direction, phase, city);
+  // Every mirror sees the same light list, so no material needs a second
+  // program for it.
+  scene.traverse(node => { if (node.isLight) node.layers.enable(5); });
   const {level: starLevel, stars} = addStars(scene, sky, renderer);
   scene.background = new THREE.Color();
   scene.fog = new THREE.Fog(0xffffff, 380, 2400);
@@ -572,7 +612,7 @@ export function createAtmosphere(scene, renderer, camera) {
   shadow.mapSize.set(2048, 2048);
   shadow.autoUpdate = false;
   shadow.camera.layers.enable(3);
-  const overlays = [], washes = new Set(), sprites = new Map();
+  const overlays = [], washes = new Set(), sprites = new Map(), bounces = new Map();
   scene.traverse(mesh => {
     if (!mesh.isMesh) return;
     if (shadowCasters.has(mesh.name)) {
@@ -599,6 +639,7 @@ export function createAtmosphere(scene, renderer, camera) {
     }
     if (dayOverlays.has(mesh.name)) overlays.push(mesh);
     if (mesh.material.name === 'Uplight wash') washes.add(mesh);
+    else if (mesh.material.name.startsWith('Light bounce')) bounces.set(mesh.material, mesh.material.opacity);
     else if (mesh.material.blending === THREE.AdditiveBlending && mesh.material.isMeshBasicMaterial)
       sprites.set(mesh.material, mesh.material.opacity);
     if (['Veined marble outer piazza', 'Outer passage roof', 'Gallery roof outside the Mataf',
@@ -610,6 +651,7 @@ export function createAtmosphere(scene, renderer, camera) {
   const floods = [-1, 1].map(sign => {
     const light = new THREE.SpotLight(0xffcf85, 0, 150, 1.01, .74, 2);
     light.position.set(sign * 43, 36, sign * 33);
+    light.layers.enable(5);
     scene.add(light, light.target);
     return light;
   });
@@ -672,7 +714,8 @@ export function createAtmosphere(scene, renderer, camera) {
       bloom.threshold = values[at]; bloom.strength = values[at + 1]; bloom.radius = values[at + 2];
     }
   };
-  const live = {sprites: 1, wash: 0};
+  const live = {sprites: 1, wash: 0, bounce: 0};
+  addHaze(scene);
   const mixer = presetMixer([
     ['zenith', u.zenith.value], ['mid', u.midSky.value], ['horizon', u.horizon.value],
     ['airDensity', u.airDensity, 'value'], ['midBand', u.midBand.value],
@@ -687,12 +730,15 @@ export function createAtmosphere(scene, renderer, camera) {
     ['exposure', renderer, 'toneMappingExposure'], ['bloom', bloomDials],
     ['vignette', grade.gradeVignette, 'value'], ['curve', grade.gradeCurve, 'value'],
     ['shade', grade.gradeShade.value], ['light', grade.gradeLight.value],
-    ['room', room.level, 'value'], ['hallFill', room.hall], ['skyShare', skyShare, 'value'], ['haloSprites', live, 'sprites'], ['wash', live, 'wash'],
+    ['room', room.level, 'value'], ['hallFill', room.hall], ['skyShare', skyShare, 'value'], ['haloSprites', live, 'sprites'], ['bounce', live, 'bounce'],
+    ...[...bounces.keys()].map(material => ['bounceTint', material.color]),
+    ['windows', dials.windows, 'value'], ['beacon', dials.beacon, 'value'], ['haze', dials.haze, 'value'], ['wash', live, 'wash'],
     ...Object.entries(lamps).map(([type, level]) => ['lamps.' + type, level])
   ], PRESETS);
-  const spriteList = [...sprites], washList = [...washes];
+  const spriteList = [...sprites], bounceList = [...bounces], washList = [...washes];
   function settle() {
     for (let i = 0; i < spriteList.length; i++) spriteList[i][0].opacity = spriteList[i][1] * live.sprites;
+    for (let i = 0; i < bounceList.length; i++) bounceList[i][0].opacity = bounceList[i][1] * live.bounce;
     for (let i = 0; i < washList.length; i++) {
       washList[i].visible = live.wash > .002;
       washList[i].material.opacity = live.wash;
@@ -732,10 +778,13 @@ export function createAtmosphere(scene, renderer, camera) {
     if (/^(Digit|Numpad)[123]$/.test(event.code)) setMode(Number(event.code.at(-1)));
   });
   setMode(1, true);
-  const size = new THREE.Vector2();
+  const size = new THREE.Vector2(), mirrors = [];
+  let version = 0;
   return {
     get mode() { return phase.value; },
     composer,
+    // Planar mirrors that refresh ahead of the main pass.
+    mirrors,
     setMode,
     resize() {
       renderer.getDrawingBufferSize(size);
@@ -743,7 +792,8 @@ export function createAtmosphere(scene, renderer, camera) {
       bloom.resolution.set(size.x, size.y);
     },
     render(view, dt) {
-      if (mixer.step(dt)) settle();
+      if (mixer.step(dt)) { settle(); version++; }
+      for (let i = 0; i < mirrors.length; i++) mirrors[i].update(renderer, scene, view, version + phase.value * 1e6);
       renderPass.camera = view;
       composer.render(dt);
     }

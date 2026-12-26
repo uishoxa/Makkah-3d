@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { configure, surface, metal } from './textures.js';
 import { finishInstances } from './instances.js';
-import { SHELF, RAHAL, DISPENSER } from './fittings.js';
+import { SHELF, RAHAL, DISPENSER, bounceFinishes } from './fittings.js';
 
 const {sin,cos,PI,abs,hypot,max} = Math;
 const turn=2*PI;
@@ -288,6 +288,7 @@ function hallMaterials(base,riwaq) {
   // Floor inlays share the plane of the slab. The offset keeps them stable.
   const flush={polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1};
   const m={
+    floorBounce:bounceFinishes().floor,ceilingBounce:bounceFinishes().ceiling,wallBounce:bounceFinishes().wall,
     glow,trim,halo,spill,carpet:fabric,shade:decal(shadow),inlay:decal(medallionMap()),
     stone:standard(0xf2eeea,marble),
     granite:standard(0x777c82,{...surface('granite'),envMap,envMapIntensity:.23}),
@@ -727,7 +728,10 @@ function sconce(Assembly,m,high) {
   lamp.box(m.bronze,.31,.73,.17,0,0,.091);
   lamp.box(m.brass,.128,.125,.77,0,.185,.408);
   lantern(lamp,m,0,0,.726,.94,high);
-  if(high) lamp.panel(m.halo,3.65,3.65,0,0,1.05);
+  if(high) {
+    lamp.panel(m.halo,3.65,3.65,0,0,1.05);
+    lamp.panel(m.wallBounce,3.1,5.2,0,-.15,.035);
+  }
   return lamp;
 }
 
@@ -935,7 +939,19 @@ export function buildExpansionHalls(api) {
   const head=new Assembly('Zone 1 • carved beam');
   horizontal(dark,m.shade,1,1,.025);
   horizontal(discs,m.inlay,1,1,.008);
-  horizontal(glow,m.spill,1,1,.021);
+  horizontal(glow,m.floorBounce,1,1,.021);
+  const upper=new Assembly('Zone 1 • ceiling light halos');
+  horizontal(upper,m.ceilingBounce,1,1,17.05,true);
+  const pools=new Assembly('Zone 1 • sconce floor pools');
+  horizontal(pools,m.floorBounce,3.6,2.6,.022,false,0,1.35);
+  const stars=new Assembly('Zone 1 • gilded wall medallions');
+  stars.add(m.brass,new THREE.CylinderGeometry(.43,.47,.05,32).rotateX(PI/2),0,0,.03);
+  stars.add(m.bronze,new THREE.CylinderGeometry(.35,.35,.02,32).rotateX(PI/2),0,0,.055);
+  for(const a of [0,PI/4]) stars.add(m.brass,new THREE.BoxGeometry(.40,.40,.03).rotateZ(a),0,0,.066);
+  stars.add(m.brass,new THREE.SphereGeometry(.105,14,8).scale(1,1,.45),0,0,.085);
+  const diffusers=new Assembly('Zone 1 • linear aisle diffusers');
+  flat(diffusers,m.grille,2.8,.17,.009);
+  for(const s of [-1,1]) flat(diffusers,m.gilt,2.9,.028,.009,0,s*.105);
   head.box(m.plaster,1,1.26,.93,0,16.574,0);
   head.box(m.trim,1,.18,1.25,0,15.878,0);
   for(const s of [-1,1]) head.panel(m.frieze,1,.62,0,16.42,.477*s,0,s<0?PI:0);
@@ -1038,6 +1054,8 @@ export function buildExpansionHalls(api) {
     colliders.add(f.at(0,-2.16),yaw,width,1.20,0,17.22);
     dark.place(f.at(0,-2.9),yaw,width*1.45,1,3.4);
     lamps.place(f.at(.44*width,-2.63),yaw+PI,1,1,1,5.19);
+    pools.place(f.at(.44*width,-2.63),yaw+PI);
+    stars.place(f.at(.5*width,-2.63),yaw+PI,1,1,1,8.32);
     // A second bracket lights the deep arch itself, clear of the opening.
     recessLamps.place(f.at(0,-1.90),yaw+PI,.62,.62,.62,door?6.35:5.65);
     stats.wallBays++;stats.sconces+=2;
@@ -1119,6 +1137,7 @@ export function buildExpansionHalls(api) {
       for(const x of [-15.39,-5.4,5.4,15.39]) {
         jamb.place(g.at(x,-11.65),g.yaw+PI);
         lamps.place(g.at(x,-11.89),g.yaw+PI,1,1,1,3.94);
+        pools.place(g.at(x,-11.89),g.yaw+PI);
         stats.sconces++;
       }
       for(const side of [-1,1]) {
@@ -1149,7 +1168,9 @@ export function buildExpansionHalls(api) {
       tiers.place(p,siteYaw);
       stats.chandeliers++;
     }
-    glow.place(p,siteYaw,main?19:11,1,main?19:11);
+    const spread=main?21:passage?8.5:13;
+    glow.place(p,siteYaw,spread,1,spread);
+    upper.place(p,siteYaw,spread*.82,1,spread*.82);
   }
   function ceilingBay(u,v,width=18,depth=18) {
     const p=sitePoint(u,v);
@@ -1243,6 +1264,13 @@ export function buildExpansionHalls(api) {
       fixture(p,main,false);
       if(!main && u>=171 && (u-171)%36===0) discs.place(p,siteYaw,8,1,8);
     }
+    // Continuous supply grilles line the nave and the three cross-aisles.
+    for(let u=153;u<=369;u+=9) for(const s of [-1,1])
+      if(inside(sitePoint(u,s*8.7),3)) diffusers.place(sitePoint(u,s*8.7),siteYaw);
+    for(const u of [207,279,351]) for(let v=-234;v<=90;v+=9) for(const s of [-1,1]) {
+      const q=sitePoint(u+s*3.45,v);
+      if(abs(v)>17 && inside(q,6)) diffusers.place(q,siteYaw+PI/2);
+    }
     for(const t of [99,117,135]) for(const q of [sitePoint(-t,0),sitePoint(0,t),sitePoint(0,-t)])
       if(inside(q,6) && plan.gates.every(g=>g.center.distanceTo(q)>14)) fixture(q,false,false);
     for(const v of [-195,-171,-147,-123]) {
@@ -1255,7 +1283,7 @@ export function buildExpansionHalls(api) {
   function finish() {
     structure();gates();wallCorners();bridgeMouths();furnish();courtLining();
     for(const assembly of [post,arches,coffer,hanging,tiers,rings,screens,doorways,courtside,portals,lamps,
-                           recessLamps,plinths,borders,footing,cornice,corners,dark,discs,glow,ceilingEdge,head,jamb]) assembly.emit(group);
+                           recessLamps,plinths,borders,footing,cornice,corners,upper,pools,stars,diffusers,dark,discs,glow,ceilingEdge,head,jamb]) assembly.emit(group);
     racks(riwaq,'Riwaq • Zamzam stations','Zone 1 • four-barrel Zamzam cart',stations,group);
     racks(riwaq,'Riwaq • Quran shelves','Zone 1 • Quran shelves',shelves,group);
     racks(riwaq,'Riwaq • green mushaf rahals','Zone 1 • green mushaf rahals',greenStands,group);

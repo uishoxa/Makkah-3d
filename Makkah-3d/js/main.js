@@ -7,6 +7,7 @@ import { buildMinarets } from './minarets.js';
 import { buildMasa } from './masa.js';
 import { buildSkyline } from './skyline.js';
 import { createAtmosphere, daylight } from './atmosphere.js';
+import { animateDials } from './dials.js';
 import { createControls } from './controls.js';
 
 // Register future modules with scene.add(root) and, for moving parts,
@@ -82,6 +83,7 @@ exterior.root.traverse(object => {
 });
 scene.add(controls.planCamera);
 export const atmosphere = createAtmosphere(scene, renderer, camera);
+atmosphere.mirrors.push(masa.mirror);
 shareFinishSamples(scene);
 varyLargeSurfaces(scene);
 
@@ -110,6 +112,7 @@ function resize() {
   camera.updateProjectionMatrix();
   controls.resize(w, h);
   world.resize(w, h);
+  masa.mirror.resize(w, h);
   atmosphere.resize();
 }
 window.addEventListener('resize', resize);
@@ -141,6 +144,7 @@ function frame(now) {
   const view = controls.view;
   kaaba.update(elapsed);
   skyline.update();
+  animateDials(elapsed);
   for (let i = 0; i < updatables.length; i++) updatables[i].update(dt, elapsed, view);
   atmosphere.render(view, dt);
 }

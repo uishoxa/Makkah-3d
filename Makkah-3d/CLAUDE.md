@@ -13,6 +13,7 @@ The full project guide is imported here:
 - Keep the Step 1 PBR textures, Step 2 PMREM reflections and contact shading, Step 3 macro tint and fittings, and Step 4 presets, bloom tiers and grade.
 - Change lighting only through `PRESETS` and `EMISSION` in `js/atmosphere.js`. Only tagged light sources may bloom.
 - Keep the expansion halls finished up to every wall: no bare slab, no black bays, and rahals only on carpet.
+- Keep both planar mirrors at 512 lines or less, and never use `transmission` or extra lights for realism. Use the light-bounce decals.
 - Check for zero console errors before committing.
 
 ## Status
@@ -20,3 +21,4 @@ The full project guide is imported here:
 - Zones 1–4: complete.
 - **Phase 2 (Steps 1–4): complete.** Step 1 PBR surfaces, Step 2 reflections and contact shading, Step 3 macro breakup and micro-details, Step 4 atmosphere, bloom and colour grading.
 - **Expansion prayer halls: complete.** Full ceiling, two-storey walls, carpets, inlays and fittings across the whole footprint.
+- **v3.0 Hyper-Realism: complete.** Planar marble reflections, hero craftsmanship, baked light bounce, parallax hotel rooms and street-level props.

@@ -314,6 +314,23 @@ function courtyardProbe() {
   return t;
 }
 
+// Clear at normal incidence and mirror-like at the rim. `transmission` would
+// make Three.js render the whole site a second time, so blend by Fresnel.
+function crystal(envMap) {
+  const glass = new THREE.MeshPhysicalMaterial({
+    color:0xe4f1f3,roughness:.06,envMap,envMapIntensity:1.8,transparent:true,
+    opacity:1,depthWrite:false,clearcoat:1,clearcoatRoughness:.04,ior:1.51
+  });
+  glass.customProgramCacheKey = () => 'crystal';
+  glass.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+      float rimGlass = 1. - abs(dot(normal, normalize(vViewPosition)));
+      diffuseColor.a = clamp(.09 + .78 * pow(rimGlass, 3.2) + .30 * dot(reflectedLight.directSpecular, vec3(.333)), 0., .92);
+      #include <opaque_fragment>`);
+  };
+  return glass;
+}
+
 function materials() {
   const envMap = courtyardProbe();
   setCourtyardProbe(envMap);
@@ -322,14 +339,18 @@ function materials() {
   const cloth = surface('silk', weave);
   const silk = new THREE.MeshPhysicalMaterial({
     name:'Kiswah • charcoal silk', color:0x222329, ...cloth,
-    envMap, envMapIntensity:.18, sheen:.29, sheenColor:0x5c6070,
-    sheenRoughness:.6, side:THREE.DoubleSide
+    envMap, envMapIntensity:.18, sheen:.7, sheenColor:0x2a2a32,
+    sheenRoughness:.65, side:THREE.DoubleSide
   });
   function brocade(map) {
     const mat = new THREE.MeshStandardMaterial({
       name:map.name, ...surface('brocade',map), envMap, envMapIntensity:1.02,
       side:THREE.DoubleSide, alphaTest:.34
     });
+    // The ORM map stores about .285 on the laid thread and 1 on its metal
+    // channel. This scale gives fully metallic gold at a roughness of .24.
+    mat.roughness = .85;
+    mat.normalScale.setScalar(1.35);
     // Suppress filtered metal coverage on the black backing, even when a
     // distant mip contains both yarn and thread. Keep the existing mask UVs.
     mat.onBeforeCompile = shader => {
@@ -347,15 +368,21 @@ function materials() {
   return {
     silk, embroidery: brocade(ornamentMap()), sitara: brocade(curtainMap()),
     gold: metal(0xedb450,.186), brass: metal(0xb97a37,.33), line: metal(0x805129,.39),
-    silver: metal(0xe3ecff,.115,.98), bronze: metal(0x57351c,.39),
-    stone: new THREE.MeshStandardMaterial({color:0x16151a,roughness:.23,envMap,envMapIntensity:.28}), recess: new THREE.MeshStandardMaterial({color:0x080709}),
+    // Cast silver under a thin lacquer. The coat keeps a tight highlight
+    // over the softer, hand-worked body.
+    silver: new THREE.MeshPhysicalMaterial({color:0xe6e9ee,...brushedMetal(.24,.98,1.05),
+      clearcoat:1,clearcoatRoughness:.07}),
+    polished: new THREE.MeshPhysicalMaterial({color:0xf0b84e,...brushedMetal(.20,.97,1.1),
+      clearcoat:.8,clearcoatRoughness:.10}), bronze: metal(0x57351c,.39),
+    stone: new THREE.MeshPhysicalMaterial({color:0x1b1413,roughness:.27,envMap,envMapIntensity:.42,
+      clearcoat:.9,clearcoatRoughness:.12}),
+    basalt: new THREE.MeshStandardMaterial({color:0xa48a70,roughness:.60,envMap,envMapIntensity:.25}),
+    footprint: new THREE.MeshStandardMaterial({name:'Maqam footprint glow',color:0x5e4528,roughness:.5,side:THREE.DoubleSide,
+      emissive:0xffb65e,emissiveIntensity:1.15}), recess: new THREE.MeshStandardMaterial({color:0x080709}),
     marble: new THREE.MeshStandardMaterial({...surface('slab'),envMap,envMapIntensity:.135}),
     granite: new THREE.MeshStandardMaterial({...surface('granite'),color:0x656166,envMap,envMapIntensity:.24}),
     joint: new THREE.MeshStandardMaterial({color:0x80776c,roughness:.65}),
-    glass: new THREE.MeshPhysicalMaterial({
-      color:0xcadbdc,roughness:.075,envMap,envMapIntensity:1.8,transparent:true,
-      opacity:.27,depthWrite:false,clearcoat:1,clearcoatRoughness:.08,ior:1.51
-    }),
+    glass: crystal(envMap),
     lamp: new THREE.MeshStandardMaterial({color:0xffefbb,emissive:0xffdc94,emissiveIntensity:3.8})
   };
 }
@@ -585,7 +612,7 @@ function buildFace(parent,m,width,depth,yaw,isFront,wind) {
   function motif(name,x,y,w,h) {
     patch(cloth,wind.embroidery.surface,max(12,Math.ceil(w*18)),max(8,Math.ceil(h*6)),(u,v)=>{
       const px=x+(u-.5)*w, py=y+(v-.5)*h;
-      return [px,py,.022+fold(px,py)];
+      return [px,py,.034+fold(px,py)];
     },REGIONS[name]);
   }
   motif('beltB',-a/2,9.78,a,1.01);
@@ -611,7 +638,10 @@ function buildFace(parent,m,width,depth,yaw,isFront,wind) {
   }
 
   // Fine horizontal edging stands proud of the Hizam.
-  for (const y of [9.28,10.28]) box(stonework,m.gold,width+.032,.014,.016,0,y,z+.048);
+  for (const y of [9.28,10.28]) {
+    box(stonework,m.gold,width+.032,.018,.022,0,y,z+.056,.005);
+    box(stonework,m.brass,width+.030,.007,.016,0,y+(y<10?.022:-.022),z+.052);
+  }
 
   // Individual mitred Shadherwan slabs. The edge of each end slab expands
   // at the bottom so adjacent sides meet along the diagonal.
@@ -623,17 +653,30 @@ function buildFace(parent,m,width,depth,yaw,isFront,wind) {
   }
   patch(stonework,m.joint,1,1,(u,v)=>{ const p=slab(u,v); p[2]-=.004; return p; });
   box(stonework,m.recess,width,.60,.22,0,.32,z-.09);
+  // Each block is dressed with a rolled arris on all four sides. The rows of
+  // vertices bunch at the edge, so the bevel shades as a real chamfer.
+  const rows=[0,.010,.034,.5,.966,.990,1], relief=[-.012,-.004,0,0,0,-.004,-.012];
   for (let i=0;i<n;i++) {
-    patch(stonework,m.marble,1,1,(u,v)=>{
-      const [x,y,p]=slab((i+.003+.994*u)/n,v);
-      return [x,y,p,x*.48+i*.18,v*.38];
+    patch(stonework,m.marble,6,6,(u,v)=>{
+      const a=Math.round(u*6),b=Math.round(v*6);
+      const [x,y,p]=slab((i+.003+.994*rows[a])/n,rows[b]);
+      const lift=min(relief[a],relief[b])*.7;
+      return [x,y+lift,p+lift,x*.48+i*.18,rows[b]*.38];
     });
-    const [x,y,p]=slab((i+.5)/n,.76);
-    const stud = cylinder(stonework,m.brass,.033,.03,.065,x,y+.004,p+.01,16);
+    // Tie-down ring in a dished brass socket just below the rim.
+    const [x,y,p]=slab((i+.5)/n,.80);
+    const plate = cylinder(stonework,m.brass,.074,.066,.016,x,y+.003,p+.003,20);
+    plate.rotation.x=PI/4;
+    const dish = cylinder(stonework,m.recess,.053,.053,.006,x,y+.010,p+.010,18);
+    dish.rotation.x=PI/4;
+    const stud = cylinder(stonework,m.brass,.017,.014,.05,x,y+.026,p+.026,12);
     stud.rotation.x=PI/4;
-    const ring = loop(stonework,m.gold,.052,.009,x,y+.042,p+.038,20);
-    ring.rotation.y = .2;
+    const ring = loop(stonework,m.polished,.044,.0085,x,y+.010,p+.052,24);
+    ring.rotation.x=-PI/5;
   }
+  // Rounded coping where the cloth meets the stone, and a fine gilt line.
+  box(stonework,m.marble,width+.075,.046,.070,0,BASE-.012,z+.012,.018);
+  box(stonework,m.brass,width+.10,.010,.012,0,BASE-.046,z+.055,.003);
   box(stonework,m.marble,width+1.11,.108,.566,0,.054,z+.272,.012);
   box(stonework,m.recess,width+.04,.075,.08,0,BASE-.004,z-.013);
   // Hem fastenings.
@@ -715,6 +758,16 @@ function buildStone(parent,m) {
     mesh.material.side=THREE.DoubleSide;
   }
   oval(sections,m.silver);
+  // Al-Itar al-Fiddi: a raised outer cord, a beaded inner cord and rivets,
+  // all following the same ellipse folded round the corner of the building.
+  const rim=(rx,ry,d,t)=>{
+    const x=cos(t)*rx;
+    return [x,ry*sin(t),d-abs(x)*min(1,rx*3)];
+  };
+  for (const [rx,ry,d,width] of [[.336,.480,.048,.0115],[.262,.392,.137,.0085],[.126,.196,.084,.0075]])
+    wire(g,m.silver,Array.from({length:49},(_,i)=>rim(rx,ry,d,i*TAU/48)),width,144);
+  for (let i=0;i<56;i++) bead(g,m.silver,.0082,...rim(.300,.440,.108,i*TAU/56));
+  for (let i=0;i<12;i++) bead(g,m.silver,.0145,...rim(.218,.330,.150,(i+.5)*TAU/12)).scale.z=.6;
   oval([[.108,.166,.044],[.10,.152,.045],[.085,.127,.040]],m.bronze);
   const core = bead(g,m.stone,.113,0,0,.023);
   core.scale.set(1,1.46,.27);
@@ -753,17 +806,29 @@ function buildRoof(parent,m) {
   }
   batch(g);
   const spout = group(parent,'Mizab al-Rahma',-X,H-.64,0,-PI/2);
-  box(spout,m.gold,.31,.055,2.05,0,0,.97,.012);
+  box(spout,m.polished,.31,.055,2.05,0,0,.97,.014);
   for (const s of [-1,1]) {
-    box(spout,m.gold,.034,.237,2.05,s*.143,.095,.97,.01);
-    box(spout,m.brass,.044,.028,2.08,s*.143,.21,.97,.008);
+    // Upright cheek, outward bevelled flange and rolled brass lip.
+    box(spout,m.polished,.034,.237,2.05,s*.143,.095,.97,.012);
+    const flange=box(spout,m.polished,.105,.022,2.07,s*.186,.226,.97,.009);
+    flange.rotation.z=s*.52;
+    box(spout,m.brass,.030,.030,2.10,s*.231,.252,.97,.013);
+    box(spout,m.brass,.014,.022,2.04,s*.166,.022,.97,.005);
     for (let i=0;i<17;i++)
-      bead(spout,m.gold,.026,s*.165,.103,.095+.113*i);
+      bead(spout,m.polished,.024,s*.163,.112,.095+.113*i);
+    for (let i=0;i<8;i++)
+      box(spout,m.brass,.008,.092,.150,s*.1625,.108,.150+.226*i,.004);
     wire(spout,m.brass,[[s*.31,.59,-.12],[s*.245,.415,.41],[s*.154,.21,.89]],.014);
+    // Scrolled return at the mouth.
+    loop(spout,m.brass,.040,.012,s*.170,-.030,2.005,20).rotation.y=PI/2;
   }
   box(spout,m.brass,.242,.012,2,0,.034,.97);
-  box(spout,m.gold,.29,.285,.052,0,-.118,1.985,.021);
-  bead(spout,m.gold,.088,0,-.255,1.989).scale.set(1,.84,.35);
+  // Al-lisan, the hanging tongue, tapers to a point in three layers.
+  for (const [w0,h0,y0,zz,mat] of [[.300,.200,-.085,1.990,m.polished],[.246,.170,-.235,1.994,m.polished],[.196,.150,-.105,2.018,m.brass]])
+    box(spout,mat,w0,h0,.040,0,y0,zz,.016);
+  bead(spout,m.polished,.082,0,-.335,1.996).scale.set(1.1,.95,.32);
+  bead(spout,m.brass,.026,0,-.425,1.998);
+  for (const x of [-.086,0,.086]) bead(spout,m.polished,.019,x,-.105,2.040);
   patch(spout,m.embroidery,8,8,(u,v)=>[(u-.5)*.68,v*.75-.67,.052],REGIONS.drop);
   batch(spout);
 }
@@ -815,10 +880,24 @@ function buildHijr(parent,m) {
     sweep(m.marble,[[inner+.012,1.14],[inner,.98],[inner,.084],[inner+.014,.014],
       [outer-.014,.014],[outer,.084],[outer,1.103],[outer-.01,1.148]],a,da,6);
     sweep(m.marble,[[outer-.015,1.147],[outer+.015,1.175],[outer+.025,1.26],
-      [outer+.013,h-.018],[outer-.014,h],[inner+.014,h],[inner-.013,h-.018],
+      [outer+.018,h-.034],[outer+.004,h-.010],[outer-.030,h],[inner+.030,h],[inner-.004,h-.010],[inner-.018,h-.034],
       [inner-.025,1.26],[inner-.015,1.175],[inner+.015,1.147]],a,da,6);
   }
+  // Gilt fillets below the capstones and along the skirting.
+  for (const [radius,y,width] of [[outer+.004,1.128,.020],[inner-.004,1.128,.020],[outer+.003,.098,.012],[inner-.003,.098,.012]]) {
+    const s=radius>r?1:-1;
+    sweep(m.polished,s>0?[[radius-.012,y-width/2],[radius+.008,y-width/2],[radius+.008,y+width/2],[radius-.012,y+width/2]]:
+      [[radius+.012,y+width/2],[radius-.008,y+width/2],[radius-.008,y-width/2],[radius+.012,y-width/2]]);
+  }
+  // A brass boss marks each capstone joint and a turned bollard each end.
+  for (let i=1;i<blocks;i++) {
+    const a=PI/2+i*PI/blocks;
+    bead(wall,m.brass,.017,(outer+.026)*cos(a),1.215,(outer+.026)*sin(a));
+  }
   for (const sign of [-1,1]) {
+    for (const [r0,r1,y0,y1] of [[.105,.095,h-.002,h+.035],[.062,.050,h+.035,h+.16],[.078,.078,h+.16,h+.185],[.060,.018,h+.185,h+.27]])
+      cylinder(wall,m.polished,r0,r1,y1-y0,.02,(y0+y1)/2,sign*r,20);
+    bead(wall,m.brass,.026,.02,h+.29,sign*r);
     box(wall,m.marble,.11,1.14,thickness,0,.57,sign*r,.024);
     box(wall,m.marble,.12,.18,thickness+.047,0,h-.09,sign*r,.022);
   }
@@ -860,13 +939,40 @@ function buildMaqam(parent,m) {
   // The central reliquary remains visible through two distinct layers of
   // clear glazing and pierced metalwork.
   const inner = group(g,'Maqam • inner housing');
-  turned(inner,m.gold,[[.48,.958],[.48,1.02],[.45,1.048],[.437,1.116],[.43,1.59],
-    [.415,1.663],[.374,1.722],[.267,1.785],[.176,1.82],[.154,1.93],
-    [.099,1.988],[.024,2.008],[0,2.008]]);
-  for (const y of [1.04,1.095,1.574,1.63]) cylinder(inner,m.brass,.45,.45,.023,0,y,0);
-  for (let j=0;j<24;j++) {
-    const a=TAU*j/24;
-    cylinder(inner,m.brass,.011,.011,.46,.433*sin(a),1.344,.433*cos(a),8);
+  // Gilded tray and canopy with the stone in view between slender bars.
+  turned(inner,m.gold,[[0,.958],[.48,.958],[.48,1.02],[.45,1.048],[.42,1.056],[0,1.056]]);
+  turned(inner,m.gold,[[.40,1.592],[.448,1.592],[.448,1.640],[.415,1.690],[.374,1.735],[.267,1.785],[.176,1.82],
+    [.154,1.93],[.099,1.988],[.024,2.008],[0,2.008]]);
+  for (const y of [1.04,1.085,1.60,1.645]) cylinder(inner,m.brass,.455,.455,.020,0,y,0);
+  for (let j=0;j<12;j++) {
+    const a=TAU*(j+.5)/12;
+    cylinder(inner,m.brass,.0095,.0095,.54,.436*sin(a),1.325,.436*cos(a),8);
+    bead(inner,m.gold,.017,.436*sin(a),1.33,.436*cos(a));
+  }
+  // A weathered block about 40 cm square with two worn footprints, each
+  // lined in gold and lit from within by a faint warm glow.
+  const block=box(inner,m.basalt,.43,.235,.40,0,1.172,0,.035);
+  const rough=block.geometry.attributes.position, rand=randomSource(417);
+  const shift=new Map();
+  for (let i=0;i<rough.count;i++) {
+    const key=[rough.getX(i),rough.getY(i),rough.getZ(i)].map(v=>v.toFixed(3)).join();
+    if (!shift.has(key)) shift.set(key,1+.035*(rand()-.5));
+    const k=shift.get(key);
+    rough.setXYZ(i,rough.getX(i)*k,rough.getY(i)*(1+(k-1)*.6),rough.getZ(i)*k);
+  }
+  block.geometry.computeVertexNormals();
+  for (const s of [-1,1]) {
+    const sole=t=>{
+      // Heel, waist and ball of the foot from one closed curve.
+      const wide=.050+.011*cos(t)+.006*cos(2*t);
+      return [s*.086+sin(t)*wide*(1.+.10*s*cos(t)),1.297,-cos(t)*.128];
+    };
+    const ring=Array.from({length:33},(_,i)=>sole(i*TAU/32));
+    wire(inner,m.polished,ring,.0075,64);
+    patch(inner,m.footprint,24,3,(u,v)=>{
+      const [x,,zz]=sole(u*TAU), k=1-.985*v;
+      return [s*.086+(x-s*.086)*k,1.296-.004*sin(v*PI/2),zz*k];
+    });
   }
   batch(inner);
 
@@ -889,6 +995,12 @@ function buildMaqam(parent,m) {
     }
   }
   for (const y of [.025,h-.026]) box(panel,m.gold,w,.05,.044,0,y,0,.005);
+  // Twisted ribs and small bosses frame the pierced field.
+  for (const side of [-1,1]) {
+    wire(panel,m.polished,Array.from({length:23},(_,i)=>[side*(.352+.004*sin(i*1.9)),.055+i*.059,.024+.004*cos(i*1.9)]),.0062,88);
+    for (let i=0;i<6;i++) bead(panel,m.polished,.0125,side*(w/2-.026),.10+i*.25,.026);
+  }
+  bead(panel,m.polished,.020,0,1.375,.024);
   // Alternating, interlinked narrow ovals leave open areas through to glass.
   for (let j=0;j<16;j++) {
     for (let k=0;k<9;k++) {
@@ -928,8 +1040,17 @@ function buildMaqam(parent,m) {
     box(pane,m.bronze,.088,.148,.008,0,0,0,.004);
     bead(pane,m.bronze,.044,0,.069,0).scale.z=.17;
   }
-  cylinder(cap,m.gold,.046,.019,.114,0,3.207,0,24);
-  bead(cap,m.gold,.039,0,3.262,0);
+  // Ribs over the dome lead into a three-tier finial.
+  for (let j=0;j<16;j++) {
+    const a=TAU*j/16;
+    wire(cap,m.brass,[[.262,2.972],[.236,3.040],[.203,3.084],[.140,3.137],[.060,3.166]].map(([q,y])=>[q*sin(a),y,q*cos(a)]),.0055,10);
+  }
+  for (let j=0;j<24;j++) bead(cap,m.polished,.0135,.283*sin(TAU*j/24),2.742,.283*cos(TAU*j/24));
+  cylinder(cap,m.gold,.050,.021,.060,0,3.180,0,24);
+  for (const [q,y] of [[.047,3.208],[.036,3.250],[.026,3.284]]) {
+    bead(cap,m.polished,q,0,y,0).scale.y=.62;
+    cylinder(cap,m.brass,q*.52,q*.52,.010,0,y+q*.62,0,16);
+  }
   const crescent = new THREE.Shape();
   crescent.absarc(0,0,.089,PI*.74,PI*2.26,false);
   crescent.absarc(0,.023,.074,.59,-PI-.59,true);
@@ -963,7 +1084,12 @@ function groundContact(parent) {
         vec2 v=vec2(p.x-hijr.x,abs(p.y));
         float r=v.x<0. ? abs(length(v)-hijr.y) : length(v-vec2(0.,hijr.y));
         float dist=min(d,min(m,max(0.,r-hijr.z)));
+        // Damp, foot-worn band where washing water dries against the stone.
+        float edge=.5+.5*sin(p.x*3.1+1.7*sin(p.y*2.3))*sin(p.y*2.7+p.x);
+        float worn=.20*exp(-dist*(9.+6.*edge));
         gl_FragColor=vec4(.025,.02,.018,.39*exp(-5.*dist)+.14*exp(-dist*1.3));
+        gl_FragColor.rgb+=vec3(.05,.032,.014)*worn*4.;
+        gl_FragColor.a=min(.8,gl_FragColor.a+worn);
       }`
   });
   const mask = put(parent,new THREE.PlaneGeometry(38,40),material,0,.034,0);

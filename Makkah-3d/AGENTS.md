@@ -12,6 +12,7 @@
 - `js/riwaq.js` builds the three-tier inner arcades, coffered ceilings, chandeliers, and Zamzam stations.
 - `js/minarets.js` builds the monumental gates and minarets and integrates the detailed expansion prayer halls from `js/halls.js`, which cover the whole outer footprint.
 - `js/fittings.js` holds the shared micro-details: Quran shelves, rahals, Zamzam dispensers, crowd stanchions and recessed uplights.
+- `js/dials.js` holds the uniforms shared by the scene builders and the lighting presets: window occupancy, spire pulse and valley haze.
 - **Zone 2 completed** — `js/masa.js` builds the two-level Mas'a, Safa and Marwah rotundas, stairways, and green-lit jogging section. The controller registers the decks, balconies, landings, and treads. Press `M` to cycle through the gallery views.
 - **Zone 3 completed** — `js/skyline.js` builds the Abraj Al Bait podium, recessed granite portal, six hotel wings, clock shaft, four Makkah-time dials, and jeweled spire. Use `#portal` for the walking approach and `#tower` or `#clock` for aerial views. The module also builds Jabal Omar and the Makkah mountains.
 - **Zone 4 completed** — `js/atmosphere.js` manages Day (`1`), Sunset (`2`) and Night (`3`). It caches one directional shadow map, wide at sunset and covering the Mataf and inner arcades at other times. Only startup and actual lighting changes refresh the map. The cloth and its reflection continue to animate between captures. The HDR chain uses RenderPass, selective UnrealBloomPass, OutputPass with the colour grade, and FXAA. All preset values live in `PRESETS` (see Step 4). Opaque luminous materials encode their contribution in the render target alpha. When renaming or adding luminous assemblies, check `lampType` and keep ordinary marble out of bloom.
@@ -143,6 +144,24 @@ The optimized version uses smaller relief maps, shared slab images and single OR
 - In headless Chromium with SwiftShader, every mesh outside the halls matched Step 4 except the passage posts, roof ribs and gate uplights that this work replaces. All 14 view transforms matched. There are 670 meshes and 536 instanced batches, all with valid bounds and uploaded matrices. All hall batches have culling off.
 - The seven earlier routes, four new naves and four bridge mouths were clear. All 348 rahals stand on carpet. All GLB exports used in the checks ran, including the full complex at about 140 MB, with only the known normal-attribute warning. No viewer console errors appeared.
 - Hall views rose from 5.4 to 6.9 million triangles and from 442 to 483 draw calls. The Mataf rose from 6.1 to 7.6 million, because the halls are never culled. Software frame times rose by about 12% at the Mataf and 13–58% in the hall over three frames each. **60 FPS on a laptop GPU remains unverified.**
+
+## v3.0 — Hyper-Realism
+
+**Completed.** Layouts, teleports, collisions, the presets and the single cached shadow map are unchanged.
+
+- **Mataf reflection** — The existing `Reflector` target is now half resolution, at most 512 lines high. `js/world.js` blends it by Fresnel angle and marble roughness. Soft lanes in the roughness between about 8 and 35 m from the Kaaba stand for tawaf wear, and the outer corners are drier. The shader reads the interpolated vertex normal for the Fresnel term, not the relief map.
+- **Mas’a reflection** — `galleryMirror` in `js/masa.js` drives one `Reflector` by hand from `atmosphere.mirrors`. It follows the visitor between the two gallery levels, renders layer 5 only, runs only while the camera is inside, and is reused while nothing has changed. Its paving meshes must be hidden during the pass, because they sample the target. Outside, the old analytic reflections remain. All lights have layer 5 enabled, so both passes share the same shader programs.
+- **Kaaba precinct** — `js/kaaba.js` has bevelled Shadherwan blocks with rings in brass sockets, a lacquered silver surround with cords, beads and rivets, silk sheen, raised gold bands, the flanged Mizab with its tongue, and gilt fillets on the Hijr. The Maqam shows a stone with two lined footprints. Its glass blends by Fresnel. Do not use `transmission`: Three.js would render the whole site again.
+- **Light bounce** — `bounceFinishes` in `js/fittings.js` supplies additive floor, ceiling and wall decals. `bounce` and `bounceTint` in `PRESETS` drive every material whose name starts with `Light bounce`. They add no lights.
+- **Skyline** — `litGlass` in `js/skyline.js` traces one box per window for the hotels and fades small windows to their mean colour. City blocks use a flat version. `windows` in `PRESETS` sets the occupancy. The Abraj crescent pulses at Sunset and Night, and stays still under reduced motion. Three haze rings at 640, 1010 and 1460 m share the fog colour.
+- **Props** — Bilingual sign stands flank the open passages, and cooler stacks stand at rear Riwaq piers. The halls gain linear floor diffusers and gilded wall medallions. Recessed step lights mark the terrace and Mas’a stairs. Planters, bollards, tactile strips and expansion joints frame King Abdulaziz Gate. Ground props have colliders.
+
+### v3.0 checks
+
+- In headless Chromium with SwiftShader, all 14 view transforms matched the previous version. There are 727 mesh records and 580 instanced batches, all with valid bounds and uploaded matrices. The hall routes, both Hijr entrances, tawaf and the Maqam ring were clear. No viewer console errors appeared while switching all three presets at keys 4, 5, 7, 8 and 9.
+- Six further preset changes left texture, geometry and program counts unchanged. One light casts shadows and auto-update is off. The new per-frame code allocates nothing. Three.js itself still allocates about 50–200 KB per frame, the same range as before.
+- Paired software frame times rose by about 1–4% at the Mataf, 5% in the hall, 3% at the tower view and 22% in the Mas’a, where the mirror draws the gallery a second time while the camera moves. **60 FPS on a GTX 1650 remains unverified.** If the Mas’a is too slow, lower its mirror height first.
+- The Kaaba GLB grew from 48.6 to 53.6 MB and now emits the known normal-attribute warning. The full-complex export was not rerun.
 
 ## Blender export
 

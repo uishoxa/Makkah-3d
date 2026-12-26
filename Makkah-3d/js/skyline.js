@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { dials } from './dials.js';
 import { groundStone } from './atmosphere.js';
 import { configure, surface, metal } from './textures.js';
 import { finishInstances } from './instances.js';
@@ -125,6 +126,74 @@ function glazingMap(urban) {
   },true);
 }
 
+// Recessed rooms behind the glass, traced against one box per window. The ray
+// starts on the pane, so furniture, side walls and ceilings slide correctly
+// as the visitor moves. Rooms smaller than a few pixels fade to their mean.
+const roomGLSL=/* glsl */`
+  uniform float roomLevel;
+  varying vec3 paneEye, paneNormal;
+  float roomHash(vec2 p) {
+    vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
+    q+=dot(q,q.yzx+33.33);
+    return fract((q.x+q.y)*q.z);
+  }
+  vec3 litRoom(vec2 grid, vec2 size, float seed) {
+    vec2 cell=floor(grid), at=fract(grid);
+    vec2 span=fwidth(grid);
+    float detail=1.-smoothstep(.22,.75,max(span.x,span.y));
+    float a=roomHash(cell+seed),b=roomHash(cell+seed+17.3),c=roomHash(cell+seed+41.7);
+    float occupied=smoothstep(0.,.03,a-(1.-.47*roomLevel));
+    // Mostly warm lamps, some neutral ceilings and a few cool screens.
+    vec3 lamp=b<.62?vec3(1.,.66,.33):b<.88?vec3(1.,.86,.64):vec3(.62,.80,1.);
+    vec3 n=normalize(paneNormal), right=normalize(cross(vec3(0.,1.,0.),n)+vec3(1e-5,0.,0.));
+    vec3 v=-normalize(paneEye);
+    vec3 ray=vec3(dot(v,right),v.y,max(.06,-dot(v,n)));
+    vec3 p=vec3(at*size,0.);
+    float depth=3.6+2.2*c;
+    vec3 far=vec3(ray.x>0.?size.x:0.,ray.y>0.?size.y:0.,depth);
+    vec3 t=(far-p)/(ray+vec3(ray.x>=0.?1e-4:-1e-4,ray.y>=0.?1e-4:-1e-4,0.));
+    float k=min(t.x,min(t.y,t.z));
+    vec3 q=p+ray*k;
+    vec3 wall=mix(vec3(.70,.60,.48),vec3(.56,.60,.62),step(.7,c));
+    if(k==t.z) {
+      // Headboard, framed picture and a doorway on the back wall.
+      vec2 w=q.xy/size;
+      wall*=1.-.45*step(abs(w.x-.42),.26)*step(w.y,.30);
+      wall*=1.-.55*step(abs(w.x-.42),.09)*step(abs(w.y-.58),.10);
+      wall*=1.-.60*step(.80,w.x)*step(w.y,.66);
+    } else if(k==t.y) wall=ray.y>0.?vec3(.86,.82,.74):vec3(.34,.22,.15);
+    vec3 bulb=vec3(size.x*(.25+.5*b),size.y*.80,depth*.55);
+    vec3 away=q-bulb;
+    vec3 room=wall*lamp*(.20+1.9/(1.+.75*dot(away,away)));
+    room+=lamp*1.6*exp(-22.*dot(away.xy,away.xy))*step(depth*.5,q.z);
+    // Curtains hang just inside the pane and glow where the lamp is behind.
+    float gather=c>.80?.52:.07+.20*b;
+    float edge=min(at.x,1.-at.x);
+    float drape=1.-smoothstep(gather-.02,gather+.01,edge);
+    float folds=.68+.32*sin(at.x*size.x*21.+3.*sin(at.y*5.));
+    room=mix(room,lamp*vec3(.52,.42,.32)*folds*(.45+.5*at.y),drape);
+    vec3 mean=vec3(.42,.31,.19);
+    return mix(mean*.47*roomLevel,room*occupied,detail);
+  }`;
+function litGlass(mat,body,key) {
+  const compile=mat.onBeforeCompile, program=mat.customProgramCacheKey()+'-rooms-'+key;
+  mat.customProgramCacheKey=()=>program;
+  mat.onBeforeCompile=(shader,renderer)=>{
+    compile.call(mat,shader,renderer);
+    shader.uniforms.roomLevel=dials.windows;
+    shader.vertexShader='varying vec3 paneEye,paneNormal,panePoint; varying float paneSeed;\n'+
+      shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        panePoint=(instanceMatrix*vec4(position,1.)).xyz;
+        paneNormal=normalize(mat3(instanceMatrix)*normal);
+        paneEye=(inverse(modelMatrix)*vec4(cameraPosition,1.)).xyz-panePoint;
+        paneSeed=floor(dot(instanceMatrix[3].xyz,vec3(.37,.11,.71)));`);
+    shader.fragmentShader='varying vec3 panePoint; varying float paneSeed;\n'+roomGLSL+'\n'+
+      shader.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n'+body);
+  };
+  return mat;
+}
+
 function finishes(scene) {
   let envMap;
   scene.getObjectByName('Kaaba precinct')?.traverse(node => {
@@ -164,14 +233,28 @@ function finishes(scene) {
     granite:standard(0x584a48), bronze:standard(0x916846,metal(.36,.86)),
     dark:standard(0x172e36), pale:standard(0xeeeae2),
     blue:standard(0x145572,{roughness:.135,metalness:0,envMap,envMapIntensity:.85}),
-    glass:standard(0xc4edff,{map:glazingMap(false),roughness:.155,metalness:0,envMap,envMapIntensity:.63}),
+    // The pane texture repeats eight windows of 3.3 by 3.84 m per unit.
+    glass:litGlass(standard(0xc4edff,{map:glazingMap(false),roughness:.155,metalness:0,envMap,envMapIntensity:.63}),`
+      vec2 paneGrid=vMapUv*8.;
+      vec2 paneAt=fract(paneGrid);
+      totalEmissiveRadiance+=litRoom(paneGrid,vec2(3.3,3.84),paneSeed)*roomLevel*.78
+        *step(.16,paneAt.y)*step(abs(paneNormal.y),.5)*(1.-.75*step(abs(paneAt.x-.5),.018));`,'pane'),
     archGlass:standard(0x196078,{roughness:.14,metalness:0,envMap,envMapIntensity:.74}),
     gold:standard(0xffc657,metal(.245,.97,1.15)),
     jewel:standard(0xeafffd,{map:enamel,roughness:.31,metalness:.35,envMap,envMapIntensity:.39}),
     warm:new THREE.MeshBasicMaterial({color:0xffdf97,toneMapped:false}),
     clock:standard(0xffffff,{map:dial,emissiveMap:dial,emissive:0xfff1d2,emissiveIntensity:.34}),
     calligraphy:standard(0xffffff,{map:script,emissiveMap:script,emissive:0xfff1d2,emissiveIntensity:.12,metalness:.24,envMap,roughness:.36}),
-    urban:standard(0xffffff,{map:glazingMap(true),roughness:.81}),
+    urban:litGlass(standard(0xffffff,{map:glazingMap(true),roughness:.81}),`
+      vec2 cityGrid=vMapUv*8.;
+      vec2 cityAt=fract(cityGrid),cityCell=floor(cityGrid)+paneSeed;
+      vec2 citySpan=fwidth(cityGrid);
+      float cityWindow=step(abs(cityAt.x-.5),.36)*step(abs(cityAt.y-.56),.28);
+      float cityOn=step(1.-.30*roomLevel,roomHash(cityCell));
+      vec3 cityTint=mix(vec3(1.,.68,.36),vec3(.86,.90,1.),step(.82,roomHash(cityCell+9.1)));
+      float cityFar=smoothstep(.3,.9,max(citySpan.x,citySpan.y));
+      totalEmissiveRadiance+=step(abs(paneNormal.y),.5)*roomLevel*.62
+        *mix(cityTint*cityWindow*cityOn*(.5+.7*roomHash(cityCell+3.7)),vec3(.085,.062,.038)*roomLevel,cityFar);`,'city'),
     plaza:standard(0x34454b,{roughness:.29,envMap,envMapIntensity:.21})
   };
 }
@@ -361,10 +444,15 @@ function abrajFinishes(base) {
         // Tinted backing behind a dielectric interface. The existing PMREM
         // provides reflected light, with Fresnel handled by the standard BRDF.
         diffuseColor.rgb*=shade*vec3(.35,.415,.495);
-        totalEmissiveRadiance+=vec3(.036,.032,.022)*step(.87,blinds)*smoothstep(.5,.55,level);
       `);
     };
-    return mat;
+    // Two mullion bays form one 3.9 m hotel room between floor slabs.
+    return litGlass(mat,`
+      vec3 roomRight=normalize(cross(vec3(0.,1.,0.),normalize(paneNormal))+vec3(1e-5,0.,0.));
+      vec2 hotelGrid=vec2(dot(panePoint,roomRight)/3.92,panePoint.y/4.1);
+      float hotelLevel=fract(hotelGrid.y);
+      totalEmissiveRadiance+=litRoom(hotelGrid,vec2(3.92,4.1),floor(atan(paneNormal.z,paneNormal.x)*3.+.37))
+        *roomLevel*.95*(1.-smoothstep(.86,.90,hotelLevel))*step(abs(paneNormal.y),.5);`,'hotel');
   }
   return {...base,
     glow:new THREE.MeshBasicMaterial({map:halo,transparent:true,blending:THREE.AdditiveBlending,
@@ -1163,7 +1251,8 @@ function pavementShade(root,poles,sun) {
   const map=paint(1536,1024,ctx=>{
     ctx.scale(8,8);
     ctx.translate(96,-80);
-    for(const [x,z] of poles) {
+    for(const [x,z,size] of poles) {
+      if(size) continue; // low furniture has no long lamp-post shadow
       const shadow=ctx.createRadialGradient(x,z,.32,x,z,2.22);
       shadow.addColorStop(0,'#191414');
       shadow.addColorStop(1,'rgba(22,20,20,0)');
@@ -1199,6 +1288,53 @@ function pavementShade(root,poles,sun) {
   mesh.rotation.x=-PI/2;
   mesh.position.set(0,.014,144);
   return mesh;
+}
+
+// Low granite planters, bollards and tactile strips frame the approach to
+// King Abdulaziz Gate. The central 17 m stays clear.
+function furnishPiazza(root,m,inlay,poles,gateLine) {
+  const kit=new Kit('Piazza planters and bollards');
+  const leaf=new THREE.MeshStandardMaterial({color:0x35603a,roughness:.94});
+  const soil=new THREE.MeshStandardMaterial({color:0x3a2a1e,roughness:1});
+  const random=generator(4417);
+  for(const side of [-1,1]) {
+    for(const x of [22.5,31.5,47]) {
+      const z=gateLine-6.5;
+      poles.push([x*side,z,1.62]);
+      kit.origin(x*side,0,z);
+      kit.drum(m.plaza,0,0,0,.14,1.52,1.52,8);
+      kit.drum(m.pale,0,0,.14,.60,1.30,1.50,8);
+      kit.drum(m.light,0,0,.60,.70,1.58,1.58,8);
+      kit.drum(m.bronze,0,0,.50,.54,1.50,1.50,8);
+      kit.drum(soil,0,0,.70,.715,1.34,1.34,8);
+      for(let i=0;i<11;i++) {
+        const a=i*2.4,r=.32*Math.sqrt(i),s=.36+.16*random();
+        kit.add('foliage',()=>new THREE.IcosahedronGeometry(1,1),leaf,r*sin(a),.80+.16*random()-.12*r,r*cos(a),s,s*.78,s,a);
+      }
+    }
+    for(let i=0;i<7;i++) {
+      const z=gateLine-3-i*4.2;
+      poles.push([11.2*side,z,.24]);
+      kit.origin(11.2*side,0,z);
+      kit.drum(m.granite,0,0,0,.05,.23,.23,12);
+      kit.drum(m.pale,0,0,.05,.78,.165,.145,12);
+      kit.drum(m.gold,0,0,.60,.64,.156,.156,12);
+      kit.drum(m.bronze,0,0,.78,.82,.17,.17,12);
+      kit.ball(m.gold,0,.83,0,.075);
+    }
+  }
+  const studs=new THREE.MeshStandardMaterial({color:0xd9cdb4,roughness:.72,map:paint(128,128,ctx=>{
+    ctx.fillStyle='#d8d2c6';ctx.fillRect(0,0,128,128);
+    for(let i=0;i<4;i++) for(let j=0;j<4;j++) {
+      const x=16+i*32,y=16+j*32;
+      ctx.fillStyle='#8f8878';ctx.beginPath();ctx.arc(x+1.5,y+2,10,0,TAU);ctx.fill();
+      ctx.fillStyle='#f8f4ea';ctx.beginPath();ctx.arc(x,y,9,0,TAU);ctx.fill();
+    }
+  },true)});
+  for(let i=-19;i<=19;i++) for(const z of [gateLine-1.2,gateLine-31]) inlay.box(studs,i*.6,.006,z,.594,.014,.6);
+  // Narrow expansion joints split the paving into 12 m fields.
+  for(let i=-3;i<=3;i++) if(i) inlay.box(m.bronze,i*12+(i>0?.35:-.35),.0055,gateLine-38,.022,.013,70);
+  kit.emit(root);
 }
 
 function plaza(root,m,sun,gateRadius) {
@@ -1246,6 +1382,7 @@ function plaza(root,m,sun,gateRadius) {
     }
   }
   for(const z of [123,137,153,169,185]) strip(0,z,96,.128);
+  furnishPiazza(root,m,inlay,poles,start);
   inlay.emit(root);
   lights.emit(root).add(pavementShade(root,poles,sun));
   return poles;
@@ -1534,12 +1671,12 @@ function plazaCollision(abraj,poles) {
       z=max(z,front+radius);
     }
     if(!flying || y<14.7) {
-      for(const [px,pz] of poles) {
+      for(const [px,pz,size=.72] of poles) {
         const offsetX=localX-px,offsetZ=z-pz;
         const distance=hypot(offsetX,offsetZ);
-        if(distance>=radius+.72) continue;
-        const scale=(radius+.72)/max(distance,.00001);
-        localX=px+(distance<.00001?radius+.72:offsetX*scale);
+        if(distance>=radius+size) continue;
+        const scale=(radius+size)/max(distance,.00001);
+        localX=px+(distance<.00001?radius+size:offsetX*scale);
         z=pz+offsetZ*scale;
       }
     }

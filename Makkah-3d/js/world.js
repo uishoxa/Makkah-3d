@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { surface } from './textures.js';
+import { finishInstances } from './instances.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 
 // Image coordinates refer to the supplied 1024 × 576 plan. +X right, +Z down,
@@ -113,12 +114,13 @@ function stone(paving, reflection) {
     if (reflection) {
       shader.uniforms.uMirror = reflection.tDiffuse;
       shader.uniforms.uProjection = reflection.textureMatrix;
-      shader.vertexShader = 'uniform mat4 uProjection; varying vec4 vMirror;\n' +
+      shader.vertexShader = 'uniform mat4 uProjection; varying vec4 vMirror; varying vec2 vSite;\n' +
         shader.vertexShader.replace('#include <begin_vertex>', `
           #include <begin_vertex>
           vMirror = uProjection * vec4(position, 1.);
+          vSite = (modelMatrix * vec4(position, 1.)).xz;
         `);
-      declarations = 'uniform sampler2D uMirror; varying vec4 vMirror;\n';
+      declarations = 'uniform sampler2D uMirror; varying vec4 vMirror; varying vec2 vSite;\n';
     }
     shader.fragmentShader = declarations + stonePattern + shader.fragmentShader
       .replace('#include <map_fragment>', `
@@ -138,6 +140,14 @@ function stone(paving, reflection) {
         float faceRoughness = textureGrad(roughnessMap, tileUv, du, dv).g;
         float roughnessFactor = mix(faceRoughness + .011 * (variation-.5), .68, grout);
         roughnessFactor = mix(roughnessFactor, .30, inlay);
+        ${reflection ? `
+        // Tawaf polishes the inner circuit in soft concentric lanes. The
+        // corners outside the main flow keep a slightly drier finish.
+        float orbit = length(vSite);
+        float lane = .5 + .5 * cos(orbit * 2.7 + .7 * sin(3. * atan(vSite.y, vSite.x + 1e-4)));
+        float circuit = smoothstep(7.5, 10.5, orbit) * (1. - smoothstep(23., 35., orbit));
+        roughnessFactor += (1. - grout) * (.075 * smoothstep(38., 60., orbit) - circuit * (.040 + .045 * lane));
+        roughnessFactor = clamp(roughnessFactor, .06, 1.);` : ''}
       `)
       .replace('#include <normal_fragment_maps>', `
         vec3 polishN = textureGrad(normalMap, tileUv, du, dv).xyz * 2. - 1.;
@@ -151,10 +161,15 @@ function stone(paving, reflection) {
     if (reflection) {
       shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
         vec2 uvR = vMirror.xy / vMirror.w;
-        float grazing = 1. - clamp(dot(normal, geometryViewDir), 0., 1.);
-        float polish = (.043 + .55 * pow(grazing, 3.4)) * (1. - seam) * (1.15 - roughnessFactor);
-        uvR.y += .003 * (variation - .5) + .007 * (plate.g - .8);
-        float blur = .0008 + roughnessFactor * (.012 + .029*grazing);
+        // Fresnel rises towards the horizon. Rough grout and dry corners
+        // lose the image, while the worn circuit keeps it crisp.
+        float facing = clamp(dot(normalize(vNormal), geometryViewDir), 0., 1.);
+        float grazing = 1. - facing;
+        float gloss = 1. - smoothstep(.07, .60, roughnessFactor);
+        float polish = (.05 + .84 * pow(grazing, 4.2)) * (1. - .9 * seam) * (.30 + .70 * gloss);
+        polish = min(.92, polish * (1. + .22 * circuit * lane));
+        uvR.y += .0022 * (variation - .5) + .004 * (plate.g - .8);
+        float blur = .0007 + roughnessFactor * (.007 + .010 * grazing);
         vec3 mirrored = texture2D(uMirror, uvR).rgb * .28;
         for (int i = 1; i <= 3; i++) {
           vec2 delta = vec2(.23, 1.) * float(i) * blur;
@@ -196,6 +211,36 @@ function builder() {
   return { strip, build };
 }
 
+// Warm lenses set flush into every third riser of the three short flights.
+function stepLights(steps) {
+  const poses = [];
+  steps.forEach(({path, height}, i) => {
+    if (i % 3 !== 1) return;
+    let carry = 0;
+    path.forEach((a, k) => {
+      const b = path[(k + 1) % path.length], length = a.distanceTo(b);
+      const yaw = Math.atan2(-(b.y - a.y), b.x - a.x);
+      for (let t = 3.4 - carry; t < length; t += 6.8) {
+        const p = a.clone().lerp(b, t / length);
+        // Local +Z faces the court, down the flight.
+        const inwards = Math.sin(yaw) * p.x + Math.cos(yaw) * p.y < 0 ? yaw : yaw + Math.PI;
+        poses.push(new THREE.Matrix4().makeRotationY(inwards).setPosition(p.x, height - .082, p.y));
+      }
+      carry = (carry + length) % 6.8;
+    });
+  });
+  return [
+    [new THREE.BoxGeometry(.24, .062, .012), new THREE.MeshStandardMaterial({color: 0xb98a45, roughness: .35, metalness: .8})],
+    [new THREE.BoxGeometry(.20, .036, .020), new THREE.MeshBasicMaterial({color: 0xffd79a, toneMapped: false})]
+  ].map(([geometry, material]) => {
+    const mesh = new THREE.InstancedMesh(geometry, material, poses.length);
+    mesh.name = 'Terrace • recessed step lights';
+    poses.forEach((pose, i) => mesh.setMatrixAt(i, pose));
+    finishInstances(mesh, true);
+    return mesh;
+  });
+}
+
 export function buildWorld(scene, renderer) {
   const terrain = makeTerrain();
   const map = surface('paving');
@@ -210,7 +255,7 @@ export function buildWorld(scene, renderer) {
   disc.strip(field, inner, 0);
   const geometry = disc.build().rotateX(Math.PI / 2);
   const floor = new Reflector(geometry, {
-    textureWidth: 768, textureHeight: 512, multisample: 0, clipBias: .0001
+    textureWidth: 910, textureHeight: 512, multisample: 0, clipBias: .0001
   });
   floor.name = 'Polished Mataf';
   floor.rotation.x = -Math.PI / 2;
@@ -257,13 +302,15 @@ export function buildWorld(scene, renderer) {
     group.add(mesh);
     if (surface !== risers) walkableFloors.push(mesh);
   }
+  group.add(...stepLights(terrain.steps));
   return {
     walkableFloors,
     heightAt: terrain.heightAt,
     constrain: terrain.constrain,
     bounds: new THREE.Box2().setFromPoints(outer),
     resize(width, height) {
-      const factor = Math.min(.65, 1024 / Math.max(width, height));
+      // Half resolution, at most 512 lines high.
+      const factor = Math.min(.5, 512 / height);
       floor.getRenderTarget().setSize(Math.ceil(width * factor), Math.ceil(height * factor));
     }
   };

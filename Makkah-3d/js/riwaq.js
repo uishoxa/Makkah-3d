@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { groundStone } from './atmosphere.js';
 import { configure, surface, metal, reflection } from './textures.js';
 import { finishInstances } from './instances.js';
-import { quranShelf, rahal, zamzamDispenser, uplight, woodFinishes, UPLIGHTS, SHELF, RAHAL, DISPENSER } from './fittings.js';
+import { bounceFinishes, floorPool, ceilingHalo, wayfindingStand, signBoard, coolerStack, COOLERS, quranShelf, rahal, zamzamDispenser, uplight, woodFinishes, UPLIGHTS, SHELF, RAHAL, DISPENSER } from './fittings.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PLAN } from './world.js';
 
@@ -418,6 +418,8 @@ function buildRear(m) {
     bay.box(m.granite,.39,.38,.56,jamb,.19,0);
     bay.box(m.bronze,.17,.74,.12,jamb,2.78,.32);
     bay.box(m.lamp,.095,.585,.081,jamb,2.78,.396);
+    bay.add(bounceFinishes().floor,floorPool(2.3,2.0),jamb,.034,1.15);
+    bay.add(bounceFinishes().wall,new THREE.PlaneGeometry(1.5,2.8),jamb,2.85,.345);
   }
   const screen = new Template('Upper mashrabiya and recessed niches');
   screen.box(m.dark,BAY,5.59,.17,0,2.79,-.27);
@@ -1158,6 +1160,12 @@ function galleryInterior(root,m,colliders) {
   rahal(green,m);
   rahal(burgundy,m,true);
   zamzamDispenser(dispensers,m);
+  const stacks=new Template('Riwaq • Zamzam cooler stacks');
+  coolerStack(stacks,m);
+  const pools=new Template('Riwaq • chandelier floor pools');
+  pools.add(bounceFinishes().floor,floorPool(1));
+  const halos=new Template('Riwaq • chandelier ceiling halos');
+  halos.add(bounceFinishes().ceiling,ceilingHalo(1));
   const contact=new Template('Cart contact shade');
   const shade=canvasTexture(256,(ctx,n)=>{
     const gradient=ctx.createRadialGradient(n/2,n/2,0,n/2,n/2,n/2);
@@ -1192,7 +1200,13 @@ function galleryInterior(root,m,colliders) {
       const start=inner+i*step, end=start+step;
       ceiling.add(a,b,start,end,y);
       beam(radial(a,start),radial(b,start),y);
-      lights.place(frame.point((start+end)/2),frame.yaw,1,1,1,y);
+      const center=frame.point((start+end)/2);
+      lights.place(center,frame.yaw,1,1,1,y);
+      // The pool stops short of the balcony edge and the rear screens.
+      const below=level===ROOF?12:level===12?6:0;
+      const w=Math.min(frame.width*.92,8.4),d=Math.min(depth/divisions*.94,7.4);
+      pools.place(center,frame.yaw,w,1,d,below+.036);
+      halos.place(center,frame.yaw,w*.86,1,d*.86,y-.03);
     }
     beam(radial(a,outer),radial(b,outer),y);
     beam(radial(a,inner),radial(a,outer),y);
@@ -1222,6 +1236,12 @@ function galleryInterior(root,m,colliders) {
         stations.place(point,pierYaw,1,1,1,level);
         contact.place(point,pierYaw,1,1,1,level);
         colliders.add(point,pierYaw,2.05,.73,level+1.455,level,true);
+      }
+      if(index%4===1 && !bay.firstInRun) {
+        const point=bay.a.clone().multiplyScalar(REAR).addScaledVector(inward,.98);
+        stacks.place(point,pierYaw,1,1,1,level);
+        contact.place(point,pierYaw,.46,1,.62,level);
+        colliders.add(point,pierYaw,COOLERS.width,COOLERS.depth,level+COOLERS.height,level,true);
       }
       if(index%4===0 && !bay.firstInRun) {
         const point=bay.a.clone().multiplyScalar(REAR).addScaledVector(inward,1);
@@ -1264,7 +1284,7 @@ function galleryInterior(root,m,colliders) {
     root.add(racks);
     // Named groups let the expansion halls reuse these exact batches. The
     // courtyard mirror cannot resolve them, so keep them out of that pass.
-    for(const assembly of [shelves,green,burgundy,dispensers]) {
+    for(const assembly of [shelves,green,burgundy,dispensers,stacks,pools,halos]) {
       const group=new THREE.Group();
       group.name=assembly.name;
       assembly.emit(group);
@@ -1291,6 +1311,12 @@ export function buildRiwaq(scene) {
 
   const uplights=new Template('Riwaq • '+UPLIGHTS);
   uplight(uplights);
+  // Two quiet signs flank each open passage to the court.
+  const signs=[signBoard('المصليات','Prayer Halls'),signBoard('ماء زمزم','Zamzam Water')].map((board,i)=>{
+    const stand=new Template('Riwaq • wayfinding stands '+(i+1));
+    wayfindingStand(stand,m.brass,board);
+    return stand;
+  });
   const contacts = [];
   function support(template,point,yaw,w,d,height) {
     contacts.push({point,radius: .5 * Math.max(w,d)});
@@ -1346,6 +1372,11 @@ export function buildRiwaq(scene) {
       for (const level of [6,12]) placeRail(transition.center,transition.yaw,factor,level);
     }
 
+    if (entrance) [a,b].forEach((corner,k)=>{
+      const spot=corner.clone().addScaledVector(frame.inward,2.35);
+      signs[k].place(spot,yaw);
+      colliders.add(spot,yaw,.62,.44,1.80);
+    });
     if (!entrance) {
       groundArch(point(front,-.25),yaw,frontWidth);
       const rearScale=width*REAR/BAY;
@@ -1384,7 +1415,7 @@ export function buildRiwaq(scene) {
     }
   }
   const walkableFloors=[floor.finish(),interior.finish()];
-  for (const assembly of [...Object.values(modern),...Object.values(historic), rear.bay, rear.screen, rear.crown, uplights]) assembly.emit(root);
+  for (const assembly of [...Object.values(modern),...Object.values(historic), rear.bay, rear.screen, rear.crown, uplights, ...signs]) assembly.emit(root);
   for (const node of root.children) if (node.name.endsWith(UPLIGHTS)) node.layers.set(3);
   shadeApron(root,bays,contacts,polished);
   groundStone(root,new Set(['Marble piers and capitals','Inner gallery piers',

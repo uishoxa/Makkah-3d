@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { groundStone } from './atmosphere.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 import { configure, metal, surface as finishSet } from './textures.js';
 import { finishInstances } from './instances.js';
+import { bounceFinishes } from './fittings.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PLAN } from './world.js';
 
@@ -182,7 +184,9 @@ function finishes(scene,riwaq) {
       .replace('#include <roughnessmap_fragment>','float roughnessFactor=finish.g;')
       .replace('#include <aomap_fragment>','reflectedLight.indirectDiffuse*=finish.r;');
   };
+  const bounce=bounceFinishes();
   return {
+    floorBounce:bounce.floor,ceilingBounce:bounce.ceiling,wallBounce:bounce.wall,
     block, metal:solid(metal(.25,.93,1.06)),
     coffer:solid({map:pattern,bumpMap:pattern,bumpScale:.19,emissiveMap:pattern,emissive:0x95836e}),
     pane:lit({map:mesh}), fret:solid({map:diamonds,bumpMap:diamonds,bumpScale:.12}),
@@ -267,13 +271,17 @@ function paving(world,m) {
   const marble=world.walkableFloors[0].material;
   return new THREE.ShaderMaterial({
     ...inlayOffset,
-    uniforms:{courtyardSky:{value:null},maxMip:{value:0},lightMode:{value:1},
+    uniforms:{mirrorMap:{value:null},mirrorMatrix:{value:new THREE.Matrix4()},mirrorLevel:{value:-100},
+      courtyardSky:{value:null},maxMip:{value:0},lightMode:{value:1},
       rockMap:{value:marble.map}, screenMap:{value:m.pane.map},
       finishMap:{value:marble.roughnessMap}, polishMap:{value:marble.normalMap}},
     vertexShader:`
       varying vec3 point, eye;
+      varying vec4 mirrorUv;
+      uniform mat4 mirrorMatrix;
       void main(){
         point=position;
+        mirrorUv=mirrorMatrix*modelMatrix*vec4(position,1.);
         eye=(inverse(modelMatrix)*vec4(cameraPosition,1.)).xyz;
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
       }`,
@@ -283,6 +291,9 @@ function paving(world,m) {
       uniform int lightMode;
       uniform mat4 modelMatrix;
       uniform sampler2D rockMap, screenMap, finishMap, polishMap;
+      uniform sampler2D mirrorMap;
+      uniform float mirrorLevel;
+      varying vec4 mirrorUv;
       varying vec3 point, eye;
       float stripe(float d,float r,float footprint) {
         float aa=max(.0001,footprint);
@@ -363,9 +374,30 @@ function paving(world,m) {
         float led=exp(-sq(repeatAt(tube.y,4.)/(.16+.5*blur)))*(1.-smoothstep(8.,10.,abs(tube.y)));
         bounce+=vec3(.006,.56,.28)*led*run(tube.x)*(1.-smoothstep(3.,10.,length(ray.xz)));
         bounce+=vec3(-.05,.115,.033)*run(p.x)*(1.-smoothstep(7.,12.,abs(p.y)));
+        // On the visitor's own level the planar image replaces the analytic
+        // lamp, tube and window lobes. Their diffuse spill is kept.
+        float planar=1.-step(.12,abs(point.y-mirrorLevel));
+        vec3 image=vec3(0.);
+        float polish=0.;
+        if(planar>.5) {
+          float facing=normalize(eye-point).y;
+          vec2 at=mirrorUv.xy/mirrorUv.w+tilt*vec2(.010,.020);
+          float spread=.0007+rough*(.007+.010*(1.-facing));
+          image=texture2D(mirrorMap,at).rgb*.28;
+          for(int i=1;i<=3;i++) {
+            vec2 delta=vec2(.23,1.)*float(i)*spread;
+            image+=.12*(texture2D(mirrorMap,at+delta).rgb+texture2D(mirrorMap,at-delta).rgb);
+          }
+          if(any(isnan(image))||any(isinf(image))) image=vec3(0.);
+          float gloss=1.-smoothstep(.07,.60,rough);
+          polish=min(.88,(.05+.80*pow(1.-facing,4.))*(.30+.70*gloss))*(1.-.5*inlay);
+          bounce*=.12;
+          bounce+=vec3(-.025,.085,.030)*run(p.x)*(1.-smoothstep(7.,12.,abs(p.y)));
+        }
         float pool=min(length(reflected-vec2(-121.,0.)),length(reflected-vec2(256.,0.)));
         bounce+=vec3(.53,.33,.12)*exp(-sq((pool-2.)/1.2));
-        gl_FragColor=vec4(stone+stone*sun+bounce*(1.15-rough)*(1.-.86*inlay),1.);
+        vec3 shaded=stone+stone*sun+bounce*(1.15-rough)*(1.-.86*inlay);
+        gl_FragColor=vec4(mix(shaded,image,polish),1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
@@ -498,6 +530,9 @@ function pier(m) {
     k.box(dark,.43,.87,.15,0,3.77,s*.74);
     k.box(0xfff8df,.33,.63,.19,0,3.79,s*.8,m.light);
     k.plane(m.glow,1.9,2.2,0,3.79,s*.92,0,0,0xffdf9f);
+    // Wash on the shaft behind the lantern, and a pool at its foot.
+    k.plane(m.wallBounce,1.2,4.6,0,3.9,s*.70,0,s>0?0:PI);
+    k.plane(m.floorBounce,3.4,2.6,0,.028,s*1.95,-PI/2);
   }
   return k;
 }
@@ -525,6 +560,8 @@ function fixtures(m) {
     k.drum(0xfff8ee,.242,.254,6.19,6.25,0,z,12,m.light);
     k.plane(m.glow,2.25,2.25,0,6.15,z,0,PI/2,0xffefd0);
     k.plane(m.glow,2.25,2.25,0,6.15,z,0,0,0xffefd0);
+    k.plane(m.floorBounce,5.2,5.2,0,.030,z,-PI/2);
+    k.plane(m.ceilingBounce,3.8,3.8,0,7.93,z,PI/2);
     const x=2.25*s;
     k.drum(sand,.039,.039,6.93,7.96,x,0,8);
     k.drum(cream,.207,.184,6.72,7.02,x,0,12,m.block);
@@ -800,6 +837,9 @@ function staircases(m,base,root,solid,register) {
   const nosing=new Kit('Mas’a • tread inlays',m);
   const trim=Object.assign(m.block.clone(),inlayOffset);
   nosing.plane(trim,.047,4,-.213,.018,0,-PI/2,0,dark);
+  const glints=new Kit('Mas’a • recessed step lights',m);
+  glints.box(0xffd79a,.012,.042,.19,-.006,0,0,m.light);
+  glints.box(brass,.008,.064,.225,-.003,0,0,m.metal);
   for(const x of [-84,96]) {
     const z=-16.5, top=x+27;
     const p=[],uv=[],idx=[];
@@ -812,6 +852,7 @@ function staircases(m,base,root,solid,register) {
       idx.push(j,j+1,j+2,j,j+2,j+3);
       steps.place(a+.25,h,z,0,1,h-base,1);
       nosing.place(a+.25,h,z);
+      if(i%3===1) for(const s of sides) glints.place(a,h-rise*.52,z+s*1.62);
       for(const s of sides) {
         const edge=z+s*1.96;
         solid.box(a+.25,edge,.5,.1,base-.1,h+1.03);
@@ -831,7 +872,7 @@ function staircases(m,base,root,solid,register) {
       solid.box(a,b,w,d,upper-.01,upper+1.17);
     }
   }
-  steps.emit(root);nosing.emit(root);rail.place(0,0,0);rail.emit(root);
+  steps.emit(root);nosing.emit(root);glints.emit(root);rail.place(0,0,0);rail.emit(root);
 }
 
 function corridor(m,base,root,solid) {
@@ -891,7 +932,11 @@ function corridor(m,base,root,solid) {
       }
     }
   }
+  const rotundas=new Kit('Mas’a • rotunda light pools',m);
+  rotundas.plane(m.floorBounce,20,20,0,base+.030,0,-PI/2);
+  rotundas.plane(m.ceilingBounce,17,17,0,upper-.50,0,PI/2);
   for(const u of [safa,marwah]) {
+    rotundas.place(u,0,0);
     mount(root,u,base);drum.place(u,0,0);lamp.place(u,.84,0,0,1,.958,1);
     for(let j=0;j<32;j++) glass.place(u,base,0,TAU*j/32);
     solid.round(u,0,6.035,base-.1,base+2.12);
@@ -921,8 +966,49 @@ function corridor(m,base,root,solid) {
   }
   edge.place(0,0,0);
   // Keep a single immutable set of poses across both floors and all views.
-  for(const kit of [lights,pendants,time,panels,glass,edge,lintel,post,coffers,ribs,drum,lamp,column])
+  for(const kit of [lights,pendants,time,panels,glass,edge,rotundas,lintel,post,coffers,ribs,drum,lamp,column])
     kit.emit(root);
+}
+
+// One 512-line mirror follows the visitor between the two gallery levels. It
+// draws only the Mas'a layer, only while the camera is inside, and reuses the
+// image while nothing in view has changed.
+function galleryMirror(root,floors,material,levels) {
+  const mirror=new Reflector(new THREE.PlaneGeometry(1,1),{textureWidth:910,textureHeight:512,multisample:0,clipBias:.0001});
+  mirror.name='Mas’a • mirror plane';
+  mirror.rotation.x=-PI/2;
+  const {mirrorMap,mirrorMatrix,mirrorLevel}=material.uniforms;
+  const projection=mirror.material.uniforms.textureMatrix.value;
+  mirrorMap.value=mirror.getRenderTarget().texture;
+  const local=new V(), inverse=new THREE.Matrix4(), pose=new THREE.Matrix4(), lens=new THREE.Matrix4();
+  let stamp=-1;
+  function update(renderer,scene,camera,version) {
+    local.setFromMatrixPosition(camera.matrixWorld);
+    root.worldToLocal(local);
+    const within=local.x>-146 && local.x<281 && abs(local.z)<24 && local.y>levels[0]+.2 && local.y<20;
+    if(!within) { mirrorLevel.value=-100; stamp=-1; return; }
+    const level=local.y>levels[1]+.2?levels[1]:levels[0];
+    if(stamp===version && mirrorLevel.value===level && pose.equals(camera.matrixWorld) &&
+      lens.equals(camera.projectionMatrix)) return;
+    mirrorLevel.value=level;
+    mirror.position.y=level;
+    mirror.updateMatrixWorld();
+    mirror.getReflectionCamera(camera).layers.set(5);
+    for(let i=0;i<floors.length;i++) floors[i].visible=false;
+    mirror.onBeforeRender(renderer,scene,camera);
+    for(let i=0;i<floors.length;i++) floors[i].visible=true;
+    // The helper maps its own local space. The floors supply world space.
+    mirrorMatrix.value.copy(projection).multiply(inverse.copy(mirror.matrixWorld).invert());
+    pose.copy(camera.matrixWorld);
+    lens.copy(camera.projectionMatrix);
+    stamp=version;
+  }
+  function resize(width,height) {
+    const factor=Math.min(.5,512/height);
+    mirror.getRenderTarget().setSize(Math.ceil(width*factor),Math.ceil(height*factor));
+    stamp=-1;
+  }
+  return {update,resize};
 }
 
 export function buildMasa(scene,world,riwaq,exterior) {
@@ -957,6 +1043,7 @@ export function buildMasa(scene,world,riwaq,exterior) {
   groundStone(root,new Set(['Mas’a • round rotunda columns','Mas’a • veined piers and wall lamps',
     'Mas’a • open portal soffits','Mas’a • west aisle and returns','Mas’a • recessed triple lights']),
     [base,upper],[9.47,upper-.46,15.83,20.14]);
+  const mirror=galleryMirror(root,walkableFloors.filter(mesh=>mesh.material===marble),marble,[base,upper]);
   // Omit the gallery from the courtyard mirror only.
   root.traverse(o=>o.layers.set(5));
   const stops={
@@ -973,5 +1060,5 @@ export function buildMasa(scene,world,riwaq,exterior) {
     camera.lookAt(root.localToWorld(new V(a,b,c)));
     return y;
   }
-  return {root,walkableFloors,constrain:solid.constrain,visit,stops:Object.keys(stops)};
+  return {root,walkableFloors,mirror,constrain:solid.constrain,visit,stops:Object.keys(stops)};
 }

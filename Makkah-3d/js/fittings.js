@@ -228,3 +228,80 @@ export function stanchions(parent, runs, brass, cordMaterial) {
   for (const mesh of batches) finishInstances(mesh,true);
   return batches;
 }
+
+// Indirect light painted by lamps on the surfaces around them. Additive
+// decals cost one blended draw per batch and no light evaluation. The
+// presets in atmosphere.js drive their tint and strength by name.
+let bounce;
+export function bounceFinishes() {
+  if (bounce) return bounce;
+  const n=128, canvas=document.createElement('canvas');
+  canvas.width=canvas.height=n;
+  const ctx=canvas.getContext('2d'), image=ctx.createImageData(n,n);
+  for (let y=0,i=0;y<n;y++) for (let x=0;x<n;x++,i+=4) {
+    // A broad skirt under a soft core, reaching exactly zero at the edge.
+    const r=Math.min(1,Math.hypot((x+.5)/n*2-1,(y+.5)/n*2-1));
+    const v=255*(1-r*r)**2*(.42+.58*Math.exp(-5.5*r*r));
+    image.data.set([v,v,v,255],i);
+  }
+  ctx.putImageData(image,0,0);
+  const map=configure(new THREE.CanvasTexture(canvas),true,false);
+  const finish=(name,opacity)=>new THREE.MeshBasicMaterial({name:'Light bounce • '+name,map,opacity,
+    transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false,fog:false,
+    polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+  return bounce={floor:finish('floor',.34),ceiling:finish('ceiling',.42),wall:finish('wall',.40)};
+}
+export const floorPool=(w,d=w)=>new THREE.PlaneGeometry(w,d).rotateX(-PI/2);
+export const ceilingHalo=(w,d=w)=>new THREE.PlaneGeometry(w,d).rotateX(PI/2);
+
+// Free-standing bilingual sign, readable from both sides.
+export function wayfindingStand(part, brass, board) {
+  part.add(brass,lathe([[0,0],[.235,0],[.24,.014],[.215,.032],[.07,.052],[.03,.085],[.021,.12],
+    [.0195,1.20],[.031,1.215],[.031,1.24],[.019,1.26],[.019,1.31],[0,1.31]],20),0,0,0);
+  const frame=(w,h,d,x,y)=>part.add(brass,new THREE.BoxGeometry(w,h,d),x,y,0);
+  for (const s of [-1,1]) {
+    frame(.022,.46,.040,s*.341,1.53);
+    frame(.70,.022,.040,0,1.53+s*.229);
+    part.add(board,new THREE.PlaneGeometry(.664,.440).rotateY(s>0?0:PI),0,1.53,s*.012);
+  }
+  part.add(brass,new THREE.SphereGeometry(.028,12,8),0,1.785,0);
+}
+export function signBoard(arabic, english) {
+  const canvas=document.createElement('canvas');
+  canvas.width=768;canvas.height=512;
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#0b3d2e';ctx.fillRect(0,0,768,512);
+  ctx.strokeStyle='#d9b25f';ctx.lineWidth=7;ctx.strokeRect(20,20,728,472);
+  ctx.lineWidth=2;ctx.strokeRect(34,34,700,444);
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillStyle='#f6e2ad';ctx.direction='rtl';
+  ctx.font='bold 142px "Noto Naskh Arabic","Traditional Arabic",serif';
+  ctx.fillText(arabic,384,205,650);
+  ctx.direction='ltr';ctx.fillStyle='#ffffff';
+  ctx.font='600 66px "Segoe UI",Arial,sans-serif';
+  ctx.fillText(english,384,385,650);
+  ctx.fillStyle='#d9b25f';ctx.fillRect(284,312,200,4);
+  const map=configure(new THREE.CanvasTexture(canvas));
+  return new THREE.MeshStandardMaterial({map,roughness:.46});
+}
+
+// Three insulated Zamzam coolers on a two-tier steel stand with a tray.
+export const COOLERS=Object.freeze({width:1.0,depth:.50,height:1.34});
+export function coolerStack(part, m) {
+  const box=(mat,w,h,d,x,y,z)=>part.add(mat,new THREE.BoxGeometry(w,h,d),x,y,z);
+  const drum=(mat,r0,r1,h,x,y,z,n=16)=>part.add(mat,new THREE.CylinderGeometry(r1,r0,h,n),x,y,z);
+  for (const x of [-.47,.47]) for (const z of [-.21,.21]) drum(m.chrome,.015,.015,.78,x,.39,z,8);
+  for (const y of [.13,.775]) box(m.steel,.98,.022,.46,0,y,0);
+  box(m.steel,.92,.045,.17,0,.205,.30);
+  for (let i=0;i<9;i++) box(m.chrome,.010,.010,.15,(i-4)*.10,.232,.30);
+  for (const [x,y] of [[-.235,.142],[.235,.142],[0,.787]]) {
+    drum(m.cup,.190,.198,.40,x,y+.20,0,20);
+    drum(m.enamel,.201,.201,.052,x,y+.30,0,20);
+    drum(m.cup,.206,.206,.035,x,y+.418,0,20);
+    drum(m.cup,.120,.075,.050,x,y+.460,0,16);
+    box(m.brass,.030,.040,.065,x,y+.075,.215);
+    drum(m.brass,.010,.010,.045,x,y+.045,.240,8);
+  }
+  for (const s of [-1,1]) drum(m.cup,.038,.034,.30,s*.36,.937,0,10);
+}
+
