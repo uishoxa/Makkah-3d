@@ -201,6 +201,7 @@ export function groundStone(root, names, floors, ledges) {
 function lampType({name, material: m}) {
   if (!m?.color || m.transparent) return;
   const color = m.color.getHex();
+  if (name.includes('recessed uplights')) return m.isMeshBasicMaterial ? 'uplight' : undefined;
   if (name.startsWith('Royal Clock Tower')) {
     if (name.endsWith('clock dial')) return 'dial';
     if (name.endsWith('Allah calligraphy')) return 'script';
@@ -214,7 +215,7 @@ function lampType({name, material: m}) {
       ((m.isMeshBasicMaterial && !m.map) || m.emissiveIntensity > 0 && m.emissive.r > .8)) return 'lamp';
 }
 
-function illuminate(scene, night) {
+function illuminate(scene, night, phase) {
   // An opaque source stores its bloom weight in the alpha of the FP16
   // target. Depth testing then masks it for free, including behind arches.
   // No extra scene traversal or second geometry pass is needed each frame.
@@ -227,10 +228,12 @@ function illuminate(scene, night) {
     emerald: 'outgoingLight = mix(outgoingLight, .06 * outgoingLight + vec3(.006,2.14,.54), night);',
     flood: 'outgoingLight += night * vec3(13.,13.,12.6);',
     strip: 'outgoingLight += vec3(.0,1.5,.33);',
-    lamp: 'outgoingLight += (1.15 + night * 2.4) * vec3(1.,.71,.34);'
+    lamp: 'outgoingLight += (1.15 + night * 2.4) * vec3(1.,.71,.34);',
+    // Unlit frosted glass by day, a crisp warm lens at sunset and night.
+    uplight: 'outgoingLight *= lightPhase == 1 ? .52 : lightPhase == 2 ? 3.1 : 3.9;'
   };
   // Broad luminous panels need a smaller scattered fraction than pin lights.
-  const scatter = {dial:.022, script:.065, gold:.45, emerald:.09, flood:.9, strip:.14, lamp:.135};
+  const scatter = {dial:.022, script:.065, gold:.45, emerald:.09, flood:.9, strip:.14, lamp:.135, uplight:.2};
   const cache = new Map();
   scene.traverse(mesh => {
     if (!mesh.isMesh) return;
@@ -246,7 +249,8 @@ function illuminate(scene, night) {
       material.onBeforeCompile = (shader, renderer) => {
         compile.call(source, shader, renderer);
         shader.uniforms.night = night;
-        shader.fragmentShader = 'uniform float night;\n' + shader.fragmentShader.replace(
+        shader.uniforms.lightPhase = phase;
+        shader.fragmentShader = 'uniform float night; uniform int lightPhase;\n' + shader.fragmentShader.replace(
           '#include <opaque_fragment>', `
           ${emission[type]}
           #include <opaque_fragment>
@@ -287,7 +291,7 @@ export function createAtmosphere(scene, renderer, camera) {
   shadow.mapSize.set(2048, 2048);
   shadow.autoUpdate = false;
   shadow.camera.layers.enable(3);
-  const overlays = [];
+  const overlays = [], washes = new Set();
   scene.traverse(mesh => {
     if (!mesh.isMesh) return;
     if (shadowCasters.has(mesh.name)) {
@@ -313,6 +317,7 @@ export function createAtmosphere(scene, renderer, camera) {
       }
     }
     if (dayOverlays.has(mesh.name)) overlays.push(mesh);
+    if (mesh.material.name === 'Uplight wash') washes.add(mesh);
     if (['Veined marble outer piazza', 'Outer passage roof', 'Gallery roof outside the Mataf',
         'Continuous gallery decks'].includes(mesh.name)) mesh.receiveShadow = true;
   });
@@ -327,7 +332,7 @@ export function createAtmosphere(scene, renderer, camera) {
   });
   groundStone(scene.getObjectByName('Kaaba precinct'),
     new Set(['Hijr • curved ashlar and coping','Octagonal marble and granite pedestal']), [0], [.8]);
-  illuminate(scene, night);
+  illuminate(scene, night, phase);
   const bake = environmentBaker(renderer, scene, sky, phase);
   const composer = new EffectComposer(renderer);
   const renderPass = new RenderPass(scene, camera);
@@ -373,6 +378,10 @@ export function createAtmosphere(scene, renderer, camera) {
     // Capture one shadow map for this light direction. Cloth motion stays
     // in the visible and reflected passes without invalidating the cache.
     for (const mesh of overlays) mesh.visible = value === 1;
+    for (const mesh of washes) {
+      mesh.visible = value !== 1;
+      mesh.material.opacity = dark ? .62 : .8;
+    }
     const r = dusk ? 500 : 112;
     Object.assign(shadow.camera, {left:-r, right:r, top:r, bottom:-r, near:10, far:dusk ? 1560 : 440});
     shadow.camera.updateProjectionMatrix();

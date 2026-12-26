@@ -3,6 +3,7 @@ import { groundStone } from './atmosphere.js';
 import { configure, surface, metal } from './textures.js';
 import { finishInstances } from './instances.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { uplight, UPLIGHTS } from './fittings.js';
 import { buildExpansionHalls } from './halls.js';
 import { PLAN } from './world.js';
 
@@ -1309,7 +1310,9 @@ export function buildMinarets(scene,world,riwaq,sunDirection) {
     plan,sitePoint,siteYaw,trace,boundary,frame,riwaq,architecture,colliders,deckY,base:m,edge});
   const portal=portalBay(m),lamp=gateLamp(m),crest=crenellation(m);
   const base=towerBase(m),tier=balcony(m),body=shaft(m),finial=crown(m);
-  const assemblies=[portal,lamp,wall,crest,base,tier,body,finial];
+  const uplights=new Assembly('Gates and minarets • '+UPLIGHTS);
+  uplight(uplights);
+  const assemblies=[uplights,portal,lamp,wall,crest,base,tier,body,finial];
   for(const gate of plan.gates) {
     for (const x of [-gateBay,0,gateBay]) {
       const center=gate.at(x,0);
@@ -1322,6 +1325,18 @@ export function buildMinarets(scene,world,riwaq,sunDirection) {
       colliders.add(gate.at(x*gateBay,-5.15),gate.yaw,3.22,13,-3,5.4);
     }
   }
+  // Larger fittings graze the plinths. Smaller pairs mark the gate columns.
+  for(const gate of plan.gates) {
+    for(const x of [-15.31,-6.29,-4.51,4.51,6.29,15.31]) uplights.place(gate.at(x,1.62),gate.yaw);
+    for(const side of [-1,1]) {
+      const at=(x,z)=>gate.at(side*towerX+x,z-6);
+      for(const x of [-4.2,-1.4,1.4,4.2]) uplights.place(at(x,7.68),gate.yaw,1.6,1.6,1.6);
+      // These two gates have no inner lining over the plinth returns.
+      if(gate.name!=='King Abdulaziz' && gate.name!=='Umrah') continue;
+      for(const x of [-4.2,-1.4,1.4,4.2]) uplights.place(at(x,-7.68),gate.yaw+PI,1.6,1.6,1.6);
+      for(const z of [-4,0]) uplights.place(at(side*6.55,z),gate.yaw+side*PI/2,1.6,1.6,1.6);
+    }
+  }
   for(const [a,b] of plan.runs) {
     const delta=b.clone().sub(a);
     const yaw=Math.atan2(delta.y,-delta.x);
@@ -1332,6 +1347,7 @@ export function buildMinarets(scene,world,riwaq,sunDirection) {
       wall.place(center,yaw,width/10);
       halls.wall(center,yaw,width);
       const local=frame(center,yaw);
+      uplights.place(local.at(0,2.15),yaw);
       for(let j=0;j<11;j++) {
         crest.place(local.at((j-5)*width/11,1.1),yaw,width/10,1,1,20.2);
       }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { configure, surface, metal as brushedMetal, setCourtyardProbe } from './textures.js';
 import { finishInstances } from './instances.js';
+import { stanchions, STANCHION_HEIGHT } from './fittings.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -13,6 +14,20 @@ const X = KAABA.width / 2, Z = KAABA.depth / 2, H = KAABA.height;
 const BASE = .64, DOOR_X = 2.38, THRESHOLD = 2.05;
 const HIJR = Object.freeze({ x: -X - 1.78, radius: 5.68, thickness: .90, height: 1.32 });
 const MAQAM = Object.freeze({ x: 1.72, z: -15.3, radius: .855, height: 3.45 });
+// Low rope barriers in precinct coordinates. The closed ring surrounds the
+// Maqam. Each Hijr entrance keeps a clear lane at least 1.6 m wide. Ropes lean
+// in towards the mouth so anyone circling outside slides past, not into a pocket.
+const MAQAM_RING = 1.82;
+const BARRIERS = Object.freeze([
+  {closed:true, points:Array.from({length:10},(_,i)=>{
+    const a=(i+.5)*Math.PI/5;
+    return [MAQAM.x+MAQAM_RING*Math.sin(a),MAQAM.z+MAQAM_RING*Math.cos(a)];
+  })},
+  ...[-1,1].flatMap(s=>[
+    {points:[[-8.08,s*6.55],[-8.00,s*7.55],[-7.74,s*8.48]]},
+    {points:[[-5.94,s*6.32],[-5.96,s*7.38],[-6.10,s*8.38]]}
+  ])
+]);
 const PI = Math.PI, TAU = 2 * PI, V = THREE.Vector3;
 const { sin, cos, abs, max, min, hypot } = Math;
 const SIZE = 2048;
@@ -980,6 +995,15 @@ function collisionModel(root) {
       } else x=px+limit;
     }
     obstacle(MAQAM.x,MAQAM.z,MAQAM.radius+r,MAQAM.height);
+    obstacle(MAQAM.x,MAQAM.z,MAQAM_RING+.06+r,STANCHION_HEIGHT);
+    for (const {points,closed} of BARRIERS) {
+      if (closed) continue;
+      for (let i=1;i<points.length;i++) {
+        const [ax,az]=points[i-1], dx=points[i][0]-ax, dz=points[i][1]-az;
+        const t=THREE.MathUtils.clamp(((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz),0,1);
+        obstacle(ax+t*dx,az+t*dz,.05+r,STANCHION_HEIGHT);
+      }
+    }
     // The gate jambs have flat ends. On the open side project onto the
     // jamb itself to leave both passageways clear of the Shadherwan.
     const a=THREE.MathUtils.clamp(Math.atan2(z,HIJR.x-x),-PI/2,PI/2);
@@ -1021,6 +1045,9 @@ export function buildKaaba(scene) {
   buildHijr(root,m);
   buildMaqam(root,m);
   groundContact(root);
+  const barriers=group(root,'Mataf • crowd barriers');
+  stanchions(barriers,BARRIERS,m.gold,
+    new THREE.MeshStandardMaterial({name:'Dark woven cord',color:0x1d0d12,roughness:.82}));
   return {
     ...collisionModel(root),
     update(elapsedTime) {

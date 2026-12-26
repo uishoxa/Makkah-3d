@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { groundStone } from './atmosphere.js';
 import { configure, surface, metal } from './textures.js';
 import { finishInstances } from './instances.js';
+import { uplightBezel, uplightFinishes, uplightLens, uplightWash, UPLIGHTS, WASH_OFFSET } from './fittings.js';
 
 const { PI, sin, cos, abs, floor, hypot, max, min } = Math;
 const TAU = PI * 2;
@@ -245,7 +246,7 @@ class Kit {
       matrices.forEach((matrix,i)=>mesh.setMatrixAt(i,matrix));
       colors.forEach((color,i)=>mesh.setColorAt(i,color));
       finishInstances(mesh,this.name==='Abraj • granite entrance' ||
-        this.name==='Dark marble paths and geometric inlays' || this.name==='Multi-lamp piazza poles');
+        this.name.endsWith(UPLIGHTS) || this.name==='Dark marble paths and geometric inlays' || this.name==='Multi-lamp piazza poles');
       group.add(mesh);
     }
     root.add(group);
@@ -528,6 +529,14 @@ function arcade(kit,m,x,bottom,z,width,h,trim=m.sand) {
   kit.box(m.light,x,bottom,z+.49,width,.25,1.2);
 }
 
+// Placed in the current kit frame, so the splayed hotel wings follow too.
+function uplight(kit,x,z,size=1) {
+  const m=uplightFinishes();
+  kit.add('uplight bezel',uplightBezel,m.bezel,x,0,z,size,1,size);
+  kit.add('uplight lens',uplightLens,m.lens,x,0,z,size,1,size);
+  kit.add('uplight wash',uplightWash,m.wash,x,.03,z+WASH_OFFSET*size,size,5.6,1);
+}
+
 const DOOR_CENTERS=[-5.24,0,5.24];
 const DOOR_Z=94.89;
 
@@ -684,7 +693,7 @@ function portal(kit,m) {
   kit.panel(m.plaque,0,48.79,103.03,22.72,3.32);
 }
 
-function podium(kit,m) {
+function podium(kit,m,uplights) {
   kit.origin();
   kit.box(m.ochre,0,35,-31,299,84,149);
   kit.box(m.sand,0,35,61.8,108,82,47.6);
@@ -700,6 +709,8 @@ function podium(kit,m) {
   for(const y of [6,22,51,66,75]) kit.box(m.light,0,y,-31,303,1.53,153);
   function frontage(center,width,count) {
     const pitch=width/count;
+    uplights.basis.copy(kit.basis);
+    for(let i=0;i<=count;i++) uplight(uplights,center+(i/count-.5)*(width-1.2),2.5,1.35);
     kit.box(m.ochre,center,37,-1.13,width,78,1.68);
     for(let i=0;i<count;i++) {
       const x=center-width/2+(i+.5)*pitch;
@@ -1548,7 +1559,8 @@ export function buildSkyline(scene,exterior,sun=new THREE.Vector3(-.73,.94,-.96)
   abraj.rotation.y=south.yaw+PI;
   const kit=new Kit('Royal Clock Tower and six hotel wings');
   const towerMaterials=abrajFinishes(m);
-  podium(kit,towerMaterials);
+  const uplights=new Kit('Abraj • '+UPLIGHTS);
+  podium(kit,towerMaterials,uplights);
   // The podium is the leading range of each shared batch. Keep its boundary
   // for GLB selection without splitting the live tower's draw calls.
   for(const batch of kit.groups.values()) batch.podiumCount=batch.matrices.length;
@@ -1556,6 +1568,12 @@ export function buildSkyline(scene,exterior,sun=new THREE.Vector3(-.73,.94,-.96)
   clockTower(kit,towerMaterials);
   const entrance=new Kit('Abraj • granite entrance');
   portal(entrance,towerMaterials);
+  uplights.origin();
+  for(const side of [-1,1]) {
+    for(const x of [9.5,12.1]) uplight(uplights,side*x,105.35,1.5);
+    for(const x of [14.4,22.4,24.45]) uplight(uplights,side*x,103.75,1.5);
+  }
+  uplights.emit(abraj,1,true).traverse(node=>node.layers.set(3));
   entrance.emit(abraj,1,true).traverse(node=>node.layers.set(3));
   kit.emit(abraj);
   const grade=abraj.position.y;

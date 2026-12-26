@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { initTextures, shareFinishSamples } from './textures.js';
+import { initTextures, shareFinishSamples, varyLargeSurfaces } from './textures.js';
 import { buildWorld } from './world.js';
 import { buildKaaba } from './kaaba.js';
 import { buildRiwaq } from './riwaq.js';
@@ -83,6 +83,7 @@ exterior.root.traverse(object => {
 scene.add(controls.planCamera);
 export const atmosphere = createAtmosphere(scene, renderer, camera);
 shareFinishSamples(scene);
+varyLargeSurfaces(scene);
 
 // Reuse the blurred reflection between cloth updates while the eye is
 // stationary. A camera move, lighting change or resize refreshes it at once.

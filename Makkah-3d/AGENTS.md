@@ -11,6 +11,7 @@
 - `js/kaaba.js` models the jacquard Kiswah with subtle wind cloth physics, Hijr Ismail, and Maqam Ibrahim.
 - `js/riwaq.js` builds the three-tier inner arcades, coffered ceilings, chandeliers, and Zamzam stations.
 - `js/minarets.js` builds the monumental gates and minarets and integrates the detailed expansion prayer halls from `js/halls.js`.
+- `js/fittings.js` holds the shared micro-details: Quran shelves, rahals, Zamzam dispensers, crowd stanchions and recessed uplights.
 - **Zone 2 completed** — `js/masa.js` builds the two-level Mas'a, Safa and Marwah rotundas, stairways, and green-lit jogging section. The controller registers the decks, balconies, landings, and treads. Press `M` to cycle through the gallery views.
 - **Zone 3 completed** — `js/skyline.js` builds the Abraj Al Bait podium, recessed granite portal, six hotel wings, clock shaft, four Makkah-time dials, and jeweled spire. Use `#portal` for the walking approach and `#tower` or `#clock` for aerial views. The module also builds Jabal Omar and the Makkah mountains.
 - **Zone 4 completed** — `js/atmosphere.js` manages Day (`1`), Sunset (`2`) and Night (`3`). It caches one directional shadow map, wide at sunset and covering the Mataf and inner arcades at other times. Only startup and actual lighting changes refresh the map. The cloth and its reflection continue to animate between captures. The HDR chain uses RenderPass, selective UnrealBloomPass (threshold 1.05, strength 0.42, radius 0.55), OutputPass and FXAA. Opaque luminous materials encode their contribution in the render target alpha. When renaming or adding luminous assemblies, check `lampType` and keep ordinary marble out of bloom.
@@ -84,6 +85,23 @@ The optimized version uses smaller relief maps, shared slab images and single OR
 
 - All eight quick-travel stops, the HUD toggle, walking and the Mas’a stairs passed. The building modules and lighting setup retain the complete Step 1 texture stack. The 60 FPS laptop target requires hardware validation. The cloud renderer runs in software.
 
+## Phase 2, Step 3 — Macro breakup and architectural micro-details
+
+**Completed.** Steps 1 and 2 and the existing geometry stay in place. The original rows of Zamzam carts in the halls are kept.
+
+- **Macro breakup** — `varyLargeSurfaces(scene)` in `js/textures.js` runs once from `js/main.js`, after `shareFinishSamples`. It chains onto `onBeforeCompile` for materials whose ORM map is named `paving`, `marble`, `limestone` or `granite`, so keep those names. One 256² field is sampled in world space at 173 m and 41 m. The warm/cool drift and faint wear are clamped to ±6% in display space. It changes albedo only and costs two texture fetches. It is not exported to GLB.
+- **Shelves, rahals and dispensers** — `js/riwaq.js` places them against the piers on all three levels. `js/halls.js` reuses those batches at columns without carts, and at alternate prayer blocks for the rahals. Shelves and dispensers have colliders and contact shades. Leave the hall aisles and gate routes clear.
+- **Stanchions** — `BARRIERS` in `js/kaaba.js` defines a closed ring round Maqam Ibrahim and paired ropes at both Hijr entrances. Posts and ropes collide. Keep the Hijr lanes open and angle the ropes in towards the mouth: ropes that flared outwards trapped a visitor circling the Kaaba.
+- **Uplights** — Fixtures stand at the court piers, gate columns, minaret plinths, perimeter wall bays and the Abraj frontage. They use emissive lenses and additive wash panels, with no added lights. `lampType` in `js/atmosphere.js` recognises the lens, and `setMode` hides the washes by Day. Keep the `recessed uplights` batch name and the `Uplight wash` material name.
+- Every new batch goes through `finishInstances` with `frustumCulled = false`. Most sit on layer 3, which both player cameras see and the Mataf mirror omits. Do not use that layer for distance hiding.
+
+### Step 3 checks
+
+- In headless Chromium with SwiftShader, 592 of the 594 earlier mesh records were unchanged. The other two are contact-shade batches that gained instances. There are now 629 meshes and 495 instanced batches. All new batches had valid boxes and spheres, uploaded matrices and culling off.
+- All 14 checked views kept their camera transforms. Seven hall and gate routes, keyboard walking, both Hijr entrances and three circuits of the Kaaba in each direction were clear. The Maqam ring stops the visitor. No console or shader errors appeared.
+- One directional light still casts shadows, auto-update stays off, and reselecting a mode does not refresh the map. The Kaaba, Abraj and Riwaq GLB exports ran. The full-complex export was not rerun.
+- The additions cost about 30–40 draw calls and 0.4–0.6 million triangles per view, counting the shadow and mirror passes. **60 FPS on a laptop GPU remains unverified**, because only software rendering was available.
+
 ## Blender export
 
 - Press Esc to release the pointer, open **Export GLB** and choose a landmark. H hides the entire HUD. The local r187 exporter and `js/export-glb.js` load on the first request. Files are generated in the browser.
@@ -99,3 +117,6 @@ Three.js r187 and the required add-ons are included under `vendor/three`. From t
 
 - Never overwrite completed zones unless explicitly asked.
 - Keep all walkable floor meshes registered with `js/controls.js`.
+- Build repeated detail with `THREE.InstancedMesh` and call `finishInstances` after writing transforms. Keep `frustumCulled = false` on room-spanning batches.
+- Keep `shadowMap.autoUpdate = false`, the full draw distance and a single shadow-casting light.
+- `CLAUDE.md` imports this file. Record project changes here and update its status line.

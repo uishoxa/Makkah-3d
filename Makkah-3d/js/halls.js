@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { configure, surface, metal } from './textures.js';
 import { finishInstances } from './instances.js';
+import { SHELF, RAHAL, DISPENSER } from './fittings.js';
 
 const {sin,cos,PI,abs,hypot,max} = Math;
 const turn=2*PI;
@@ -523,11 +524,11 @@ function sconce(Assembly,m,high) {
 
 // Use the original four-barrel rack and carpet assets without moving,
 // recolouring or reparenting a single instance in the inner Riwaq.
-function racks(riwaq,poses,group) {
-  const source=riwaq.root.getObjectByName('Riwaq • Zamzam stations');
+function racks(riwaq,sourceName,name,poses,group) {
+  const source=riwaq.root.getObjectByName(sourceName);
   for(const part of source.children) {
     const instance=new THREE.InstancedMesh(part.geometry,part.material,poses.length);
-    instance.name='Zone 1 • four-barrel Zamzam cart';
+    instance.name=name;
     poses.forEach((pose,i)=>instance.setMatrixAt(i,pose));
     finishInstances(instance,true);
     group.add(instance);
@@ -656,9 +657,10 @@ export function buildExpansionHalls(api) {
   group.name='Zone 1 • expansion prayer halls';
   group.layers.set(3);
   const grid=new Map(),columns=[],stations=[];
+  const shelves=[],greenStands=[],burgundyStands=[],dispensers=[];
   const carpet=prayerRows(m.carpet);
   const stats={columns:0,arches:0,coffers:0,carpets:0,rings:0,chandeliers:0,pendants:0,
-    sconces:0,carts:0,wallBays:0,transoms:0};
+    sconces:0,carts:0,shelves:0,rahals:0,dispensers:0,wallBays:0,transoms:0};
   group.userData.counts=stats;
   const fahd=boundary(trace([[-190,-201],[-169,-222],[-38,-222],[-38,-108],
     [-109,-88],[-169,-71],[-190,-96]]));
@@ -757,8 +759,21 @@ export function buildExpansionHalls(api) {
           stats.arches++;
         }
       }
-      if((i*3+j*5)%11!==0 || clearRoutes(i*18,j*18,6)) continue;
-      if(terrace.distance(p.x,p.y)<5) continue;
+      if(clearRoutes(i*18,j*18,6) || terrace.distance(p.x,p.y)<5) continue;
+      const slot=(((i*3+j*5)%11)+11)%11;
+      if(slot!==0) {
+        // Keep the Zamzam carts at their original columns and furnish the
+        // others. Each case backs onto the granite plinth.
+        const water=slot===5;
+        if(!water && slot%3!==1) continue;
+        const facing=siteYaw+(i%2?0:PI);
+        const spot=frame(p,facing).at(0,1.06), size=water?DISPENSER:SHELF;
+        (water?dispensers:shelves).push(new THREE.Matrix4().makeRotationY(facing).setPosition(spot.x,0,spot.y));
+        dark.place(spot,facing,size.width*1.34,1,size.depth*2.2);
+        colliders.add(spot,facing,size.width,size.depth,0,size.height);
+        stats[water?'dispensers':'shelves']++;
+        continue;
+      }
       const yaw=siteYaw+(i%2?0:PI);
       const center=frame(p,yaw).at(0,1.31);
       const pose=new THREE.Matrix4().makeRotationY(yaw).setPosition(center.x,0,center.y);
@@ -870,6 +885,15 @@ export function buildExpansionHalls(api) {
       if(!fits(p,yaw,14.1,13.1,3.3)) continue;
       carpet.row(p,yaw,14.08,13);
       stats.carpets++;
+      if((i+j)%2) continue;
+      // The open centre of the row leaves the prayer block's axis clear.
+      const reading=frame(p,yaw);
+      [-4.02,-2.68,2.68,4.02].forEach((x,k)=>{
+        const spot=reading.at(x,-6.84);
+        (k%2?burgundyStands:greenStands).push(new THREE.Matrix4().makeRotationY(yaw).setPosition(spot.x,0,spot.y));
+        colliders.add(spot,yaw,RAHAL.width,RAHAL.depth,0,RAHAL.height);
+        stats.rahals++;
+      });
     }
     for(const u of [171,189,207,225,243,261,279,297,315,333,351,369]) {
       const p=sitePoint(u,0);
@@ -888,7 +912,11 @@ export function buildExpansionHalls(api) {
     structure();gates();furnish();
     for(const assembly of [post,arches,coffer,hanging,tiers,rings,niches,portals,lamps,
                            dark,discs,glow,ceilingEdge,head,jamb]) assembly.emit(group);
-    racks(riwaq,stations,group);
+    racks(riwaq,'Riwaq • Zamzam stations','Zone 1 • four-barrel Zamzam cart',stations,group);
+    racks(riwaq,'Riwaq • Quran shelves','Zone 1 • Quran shelves',shelves,group);
+    racks(riwaq,'Riwaq • green mushaf rahals','Zone 1 • green mushaf rahals',greenStands,group);
+    racks(riwaq,'Riwaq • burgundy mushaf rahals','Zone 1 • burgundy mushaf rahals',burgundyStands,group);
+    racks(riwaq,'Riwaq • Zamzam dispensers','Zone 1 • Zamzam dispensers',dispensers,group);
     architecture.add(group,marbleSheen(zones,post,tiers,rings,hanging));
     return carpet.finish(architecture);
   }

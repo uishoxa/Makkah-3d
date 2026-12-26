@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { groundStone } from './atmosphere.js';
 import { configure, surface, metal, reflection } from './textures.js';
 import { finishInstances } from './instances.js';
+import { quranShelf, rahal, zamzamDispenser, uplight, woodFinishes, UPLIGHTS, SHELF, RAHAL, DISPENSER } from './fittings.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PLAN } from './world.js';
 
@@ -1142,13 +1143,21 @@ function bayPanels(name, material, downward) {
 }
 
 function galleryInterior(root,m,colliders) {
-  Object.assign(m,interiorFinishes());
+  Object.assign(m,interiorFinishes(),woodFinishes());
   coolerFinishes(m);
   const ceiling=bayPanels('Octagonal plaster coffers',m.coffer,true);
   const carpets=bayPanels('Emerald prayer rows',m.carpet,false);
   const beams=moldedBeam(m);
   const lights=chandelier(m,true);
   const stations=coolerRack(m,true);
+  const shelves=new Template('Riwaq • Quran shelves');
+  const green=new Template('Riwaq • green mushaf rahals');
+  const burgundy=new Template('Riwaq • burgundy mushaf rahals');
+  const dispensers=new Template('Riwaq • Zamzam dispensers');
+  quranShelf(shelves,m);
+  rahal(green,m);
+  rahal(burgundy,m,true);
+  zamzamDispenser(dispensers,m);
   const contact=new Template('Cart contact shade');
   const shade=canvasTexture(256,(ctx,n)=>{
     const gradient=ctx.createRadialGradient(n/2,n/2,0,n/2,n/2,n/2);
@@ -1196,7 +1205,7 @@ function galleryInterior(root,m,colliders) {
     if(destination) destination.place(frame.point(inner),frame.yaw,1,1,1,y-.23);
   }
 
-  function furnish(bay,frame,inward,pierYaw,index) {
+  function furnish(bay,frame,inward,pierYaw,index,transition) {
     if (bay.entrance) return;
     const distance=-frame.center.dot(frame.inward);
     const rows=bay.historic ? 1 : 2;
@@ -1214,6 +1223,33 @@ function galleryInterior(root,m,colliders) {
         contact.place(point,pierYaw,1,1,1,level);
         colliders.add(point,pierYaw,2.05,.73,level+1.455,level,true);
       }
+      if(index%4===0 && !bay.firstInRun) {
+        const point=bay.a.clone().multiplyScalar(REAR).addScaledVector(inward,1);
+        dispensers.place(point,pierYaw,1,1,1,level);
+        contact.place(point,pierYaw,.62,1,.72,level);
+        colliders.add(point,pierYaw,DISPENSER.width,DISPENSER.depth,level+DISPENSER.height,level,true);
+      }
+      if(index%2===1 && !bay.firstInRun && !transition) {
+        // Back onto the court-side pier at grade. Upstairs the balustrade
+        // passes behind the pier, so the case stands clear of its coping.
+        const front=bay.historic ? SETBACK : 1;
+        const setback=Math.max(1.02,level ? .017*bay.a.length()+.52 : 0);
+        const point=bay.a.clone().multiplyScalar(front).addScaledVector(inward,-setback);
+        shelves.place(point,pierYaw+PI,1,1,1,level);
+        contact.place(point,pierYaw,.70,1,.56,level);
+        colliders.add(point,pierYaw,SHELF.width,SHELF.depth,level+SHELF.height,level,true);
+      }
+      if(index%2===0) {
+        // Reading stands along the front carpet edge, with a walking gap
+        // wider than the player between neighbours.
+        const line=frame.point(back-pitch*rows,.34);
+        const axis=new THREE.Vector2(cos(frame.yaw),-sin(frame.yaw));
+        for(let i=0;i<4;i++) {
+          const point=line.clone().addScaledVector(axis,(i-1.5)*1.34);
+          (i%2 ? burgundy : green).place(point,frame.yaw+PI,1,1,1,level);
+          colliders.add(point,frame.yaw,RAHAL.width,RAHAL.depth,level+RAHAL.height,level,true);
+        }
+      }
     }
   }
   function finish() {
@@ -1226,6 +1262,15 @@ function galleryInterior(root,m,colliders) {
     racks.name='Riwaq • Zamzam stations';
     stations.emit(racks);
     root.add(racks);
+    // Named groups let the expansion halls reuse these exact batches. The
+    // courtyard mirror cannot resolve them, so keep them out of that pass.
+    for(const assembly of [shelves,green,burgundy,dispensers]) {
+      const group=new THREE.Group();
+      group.name=assembly.name;
+      assembly.emit(group);
+      group.traverse(node=>node.layers.set(3));
+      root.add(group);
+    }
     return carpets.finish(root);
   }
   return {soffit,furnish,finish};
@@ -1244,6 +1289,8 @@ export function buildRiwaq(scene) {
   const colliders=colliderIndex();
   const interior=galleryInterior(root,m,colliders);
 
+  const uplights=new Template('Riwaq • '+UPLIGHTS);
+  uplight(uplights);
   const contacts = [];
   function support(template,point,yaw,w,d,height) {
     contacts.push({point,radius: .5 * Math.max(w,d)});
@@ -1277,10 +1324,14 @@ export function buildRiwaq(scene) {
     const pierYaw=Math.atan2(inward.x,inward.y);
     const front=bay.historic ? SETBACK : 1;
     const frontWidth=width*front/BAY;
-    interior.furnish(bay,frame,inward,pierYaw,i);
+    interior.furnish(bay,frame,inward,pierYaw,i,bay.historic!==prev.historic);
     modern.facade.place(point(front),yaw,frontWidth);
     placeParapet(point(front),yaw,frontWidth);
     support(modern.pier,a.clone().multiplyScalar(front),pierYaw,1.74,1.54,ROOF);
+    // Two flush fittings graze each court-facing pier and its archivolt.
+    const across=new THREE.Vector2(cos(pierYaw),-sin(pierYaw));
+    for (const side of [-1,1]) uplights.place(a.clone().multiplyScalar(front)
+      .addScaledVector(inward,1.3).addScaledVector(across,side*.52),pierYaw);
     support(modern.back,a.clone().multiplyScalar(REAR),pierYaw,1.3,1.3,ROOF);
 
     // End piers on both lines form the two returns beside the historic run.
@@ -1322,6 +1373,7 @@ export function buildRiwaq(scene) {
       interior.soffit(bay,frame,1,SETBACK,7.62);
       if (prev.historic) support(historic.column,a,pierYaw,.98,.98,7.62);
       support(historic.column,frame.center,yaw,.98,.98,7.62);
+      uplights.place(point(1,.92),yaw,.8,.8,.8);
       for (const t of [.25,.75]) {
         const center=a.clone().lerp(b,t);
         historic.arches.place(center,yaw,width/(2*BAY));
@@ -1332,7 +1384,8 @@ export function buildRiwaq(scene) {
     }
   }
   const walkableFloors=[floor.finish(),interior.finish()];
-  for (const assembly of [...Object.values(modern),...Object.values(historic), rear.bay, rear.screen, rear.crown]) assembly.emit(root);
+  for (const assembly of [...Object.values(modern),...Object.values(historic), rear.bay, rear.screen, rear.crown, uplights]) assembly.emit(root);
+  for (const node of root.children) if (node.name.endsWith(UPLIGHTS)) node.layers.set(3);
   shadeApron(root,bays,contacts,polished);
   groundStone(root,new Set(['Marble piers and capitals','Inner gallery piers',
     'Ground floor archways','Pointed arches and carved spandrels','Rear aisle and recessed screens',
