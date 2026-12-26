@@ -340,7 +340,10 @@ function materials() {
   const silk = new THREE.MeshPhysicalMaterial({
     name:'Kiswah • charcoal silk', color:0x34343c, ...cloth,
     envMap, envMapIntensity:.85, sheen:.85, sheenColor:0x2c303a,
-    sheenRoughness:.55, side:THREE.DoubleSide
+    sheenRoughness:.55, side:THREE.DoubleSide,
+    // Faint light scattered inside the weave. It keeps shaded faces above the
+    // ACES toe and is far too weak to read as a glow.
+    emissive:0x222228, emissiveMap:cloth.map
   });
   // The weave map averages .18 on its ground, so this tint gives a ground
   // albedo of #121216 with the jacquard about four times lighter.
