@@ -1395,5 +1395,6 @@ export function buildRiwaq(scene) {
   // The outer roof shares these exact slab vertices. Expose a copy so
   // exterior builders never need to guess the ring from pier instances.
   const roofEdge=bays.map(({a})=>a.clone().multiplyScalar(REAR));
-  return {root,walkableFloors,roofEdge,roofHeight:ROOF,constrain:colliders.constrain};
+  const rearBays=bays.map(({a,b,entrance})=>({a:a.clone().multiplyScalar(REAR),b:b.clone().multiplyScalar(REAR),entrance}));
+  return {root,walkableFloors,roofEdge,rearBays,roofHeight:ROOF,constrain:colliders.constrain};
 }

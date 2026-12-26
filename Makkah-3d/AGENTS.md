@@ -10,7 +10,7 @@
 - `js/world.js` builds the courtyard and base world.
 - `js/kaaba.js` models the jacquard Kiswah with subtle wind cloth physics, Hijr Ismail, and Maqam Ibrahim.
 - `js/riwaq.js` builds the three-tier inner arcades, coffered ceilings, chandeliers, and Zamzam stations.
-- `js/minarets.js` builds the monumental gates and minarets and integrates the detailed expansion prayer halls from `js/halls.js`.
+- `js/minarets.js` builds the monumental gates and minarets and integrates the detailed expansion prayer halls from `js/halls.js`, which cover the whole outer footprint.
 - `js/fittings.js` holds the shared micro-details: Quran shelves, rahals, Zamzam dispensers, crowd stanchions and recessed uplights.
 - **Zone 2 completed** — `js/masa.js` builds the two-level Mas'a, Safa and Marwah rotundas, stairways, and green-lit jogging section. The controller registers the decks, balconies, landings, and treads. Press `M` to cycle through the gallery views.
 - **Zone 3 completed** — `js/skyline.js` builds the Abraj Al Bait podium, recessed granite portal, six hotel wings, clock shaft, four Makkah-time dials, and jeweled spire. Use `#portal` for the walking approach and `#tower` or `#clock` for aerial views. The module also builds Jabal Omar and the Makkah mountains.
@@ -127,6 +127,22 @@ The optimized version uses smaller relief maps, shared slab images and single OR
 - Twelve further mode changes left texture, geometry and program counts unchanged. Shadow auto-update stayed off, one directional light casts shadows, and an interrupted fade settled on the right preset. At a device ratio of 2 the renderer clamped to 1.5 and the composer and bloom sizes matched the drawing buffer.
 - In Day, no Mataf pixel entered the bloom pass.
 - The stars add one draw call at Night. Shader programs rose from 120 to 134. Paired software frame times changed by about +4% at the Mataf and −4% in the hall. **60 FPS on a laptop GPU remains unverified**, and so does the hitch from the shadow and PMREM rebuild when a preset changes.
+
+## Expansion prayer halls — completed interior
+
+**Completed.** `js/halls.js` now finishes every bay under the outer roof, from the perimeter to the outer face of the Riwaq. The Mas’a strip beyond 140 m east keeps its own module.
+
+- **Footprint** — `footprint` is the roof outline without the Mas’a strip, and `riwaq.roofEdge` is its hole. `wing(p)` names the hall a point belongs to and sets which way its rows face. Columns, arches, coffers and fixtures fill the whole footprint. Columns on the steps to the court stand on longer footings.
+- **Walls** — `wallBay` builds two storeys: a deep arch with a brass mashrabiya or a bronze doorway, and a `mezzanine` with three arched openings and a railing. `courtWall` lines the back of the Riwaq from `riwaq.rearBays` without editing the Riwaq’s batches. `gateLining` covers the gates and the four skybridge mouths. `wallCorners` wraps facade ends that project into the hall. The corridor and gallery views are painted on flat plates behind real reveals.
+- **Floor** — Carpet blocks are 15.84 × 14.3 m, with shallow rows along the nave and cross-aisles. Rahals stand on the front carpet border and shelves stand against columns or walls. Keep both off bare walkways. Inlays and brass vents sit 8–9 mm above the slab with polygon offset. The polished sheen film uses the terrace edge as its hole.
+- **Light** — `hallFill` in `PRESETS` sets the ambient colour under the hall roof. `roomLight` removes direct sun and moon there, since the halls lie outside the courtyard shadow square. The material name `Recessed gallery light` is tagged `cove`. Keep it.
+- **References** — Photographs `refs/08a`–`08g` set the look. Saudipedia records marble-clad columns with floor air-conditioning vents, mashrabiyas, lanterns and chandeliers in the second Saudi expansion. Archnet describes brass mashrabiya framed by carved white marble. No published drawing was found for the wall bays, so their dimensions are estimates.
+
+### Hall checks
+
+- In headless Chromium with SwiftShader, every mesh outside the halls matched Step 4 except the passage posts, roof ribs and gate uplights that this work replaces. All 14 view transforms matched. There are 670 meshes and 536 instanced batches, all with valid bounds and uploaded matrices. All hall batches have culling off.
+- The seven earlier routes, four new naves and four bridge mouths were clear. All 348 rahals stand on carpet. All GLB exports used in the checks ran, including the full complex at about 140 MB, with only the known normal-attribute warning. No viewer console errors appeared.
+- Hall views rose from 5.4 to 6.9 million triangles and from 442 to 483 draw calls. The Mataf rose from 6.1 to 7.6 million, because the halls are never culled. Software frame times rose by about 12% at the Mataf and 13–58% in the hall over three frames each. **60 FPS on a laptop GPU remains unverified.**
 
 ## Blender export
 

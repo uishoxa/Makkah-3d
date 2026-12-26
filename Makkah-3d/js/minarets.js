@@ -1331,10 +1331,7 @@ export function buildMinarets(scene,world,riwaq,sunDirection) {
     for(const side of [-1,1]) {
       const at=(x,z)=>gate.at(side*towerX+x,z-6);
       for(const x of [-4.2,-1.4,1.4,4.2]) uplights.place(at(x,7.68),gate.yaw,1.6,1.6,1.6);
-      // These two gates have no inner lining over the plinth returns.
-      if(gate.name!=='King Abdulaziz' && gate.name!=='Umrah') continue;
-      for(const x of [-4.2,-1.4,1.4,4.2]) uplights.place(at(x,-7.68),gate.yaw+PI,1.6,1.6,1.6);
-      for(const z of [-4,0]) uplights.place(at(side*6.55,z),gate.yaw+side*PI/2,1.6,1.6,1.6);
+      // The hall linings and their sconces now cover the inner returns.
     }
   }
   for(const [a,b] of plan.runs) {
@@ -1379,7 +1376,8 @@ export function buildMinarets(scene,world,riwaq,sunDirection) {
   passageStructure(plan,inner,m,colliders,assemblies,halls);
   const hallCarpet=halls.finish();
   groundStone(architecture,new Set(['Zone 1 • marble columns and luminous capitals',
-    'Zone 1 • carved pointed arches','Zone 1 • verde marble niches','Zone 1 • inner entrance arches',
+    'Zone 1 • carved pointed arches','Zone 1 • projecting corner piers','Zone 1 • mashrabiya wall bays','Zone 1 • bronze doorway bays',
+    'Zone 1 • Mataf-side gallery wall','Zone 1 • inner entrance arches',
     'Zone 1 • portal linings']),[elevation],[elevation+7.44,elevation+15.84]);
   for(const assembly of assemblies) assembly.emit(architecture);
   groundStone(architecture,new Set(['Marble passage supports','Grey marble perimeter bays',

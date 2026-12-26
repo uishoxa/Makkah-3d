@@ -29,7 +29,7 @@ export const PRESETS = {
     exposure: .96, bloom: [1.35, .16, .35],
     vignette: .14, curve: .07,
     shade: new THREE.Color(1, 1, 1), light: new THREE.Color(1.015, 1, .975),
-    haloSprites: .35, wash: 0, room: .16, skyShare: .30,
+    haloSprites: .35, wash: 0, room: .16, hallFill: [1.78, 1.60, 1.30], skyShare: .30,
     lamps: {flood: [.55, .02], crescent: [1, .28], emerald: [1, 0], strip: [.25, .62],
       dial: [.8, 0], script: [.9, 0], gold: [1, 0], ring: [.62, 0], uplight: [.5, 0],
       lamp: [.22, .36], cove: [.72, 0], maqam: [1, 0], belt: [1, 0]}
@@ -46,7 +46,7 @@ export const PRESETS = {
     exposure: 1.04, bloom: [1.15, .30, .48],
     vignette: .17, curve: .09,
     shade: new THREE.Color(.92, .97, 1.13), light: new THREE.Color(1.04, 1.04, .88),
-    haloSprites: .75, wash: .8, room: .45, skyShare: .85,
+    haloSprites: .75, wash: .8, room: .45, hallFill: [1.46, 1.14, .72], skyShare: .85,
     lamps: {flood: [.8, .16], crescent: [1, .62], emerald: [.8, .45], strip: [.1, .82],
       dial: [.6, .5], script: [.6, .6], gold: [1, .5], ring: [.3, .65], uplight: [.2, .72],
       lamp: [.15, .72], cove: [.9, 0], maqam: [1, .5], belt: [1, .5]}
@@ -63,7 +63,7 @@ export const PRESETS = {
     exposure: 1.16, bloom: [1.02, .48, .60],
     vignette: .20, curve: .12,
     shade: new THREE.Color(.94, .98, 1.06), light: new THREE.Color(1.03, 1, .96),
-    haloSprites: 1, wash: .62, room: 1, skyShare: .70,
+    haloSprites: 1, wash: .62, room: 1, hallFill: [1.22, .84, .46], skyShare: .70,
     lamps: {flood: [0, 1], crescent: [.6, 1], emerald: [.06, 1], strip: [0, 1],
       dial: [0, 1], script: [0, 1], gold: [.7, 1], ring: [0, 1], uplight: [0, 1],
       lamp: [.12, 1], cove: [1, 0], maqam: [1, 1], belt: [1, 1]}
@@ -394,6 +394,7 @@ function lampType({name, parent, material: m}) {
   if (name === 'Hizam • Qandil • plaques' && parent?.name === 'Silk and embroidery') return 'belt';
   if (parent?.name.startsWith('Maqam • ') && color === 0xedb450) return 'maqam';
   if (parent?.name === 'Hijr • brass lantern' && m.emissiveIntensity > 2) return 'lamp';
+  if (m.name === 'Recessed gallery light') return 'cove';
   const glowing = plain || m.emissiveIntensity > 0 && m.emissive?.r > .8 && !m.emissiveMap;
   if (!glowing) return;
   if (/chandelier|brass lantern|sconces|pendants|piazza poles/i.test(name)) return 'lamp';
@@ -489,27 +490,30 @@ function roofPlan(roof) {
 }
 
 function roomLight(scene) {
-  const level = {value: 0}, variants = new Map();
+  const level = {value: 0}, hall = {value: new THREE.Vector3()}, variants = new Map();
   const plan = roofPlan(scene.getObjectByName('Outer passage roof'));
   // Ambient strength, share of unshadowed outdoor light removed, masked.
-  const HALL = [1, .85, false], RIWAQ = [.55, 0, false], MASA = [.30, 0, false], SLAB = [1, .85, true];
+  // No sun or moon reaches the halls: they are outside the shadow square.
+  const HALL = [1, 1, false], RIWAQ = [.55, 0, false], MASA = [.30, 0, false], SLAB = [1, 1, true];
+  const slabs = new Set(['Veined marble outer piazza', 'Marble landings', 'Nosing and borders', 'Risers']);
   const riwaq = new Set(), masa = new Set();
   scene.getObjectByName('Riwaq').traverse(mesh => riwaq.add(mesh));
   scene.getObjectByName('Zone 2 • Mas’a').traverse(mesh => masa.add(mesh));
   scene.traverse(mesh => {
     const source = mesh.material;
     if (!source?.isMeshStandardMaterial || source.transparent) return;
-    const room = mesh.name === 'Veined marble outer piazza' ? SLAB : mesh.name.startsWith('Zone 1 •') ? HALL :
+    const room = slabs.has(mesh.name) ? SLAB : mesh.name.startsWith('Zone 1 •') ? HALL :
       riwaq.has(mesh) ? RIWAQ : masa.has(mesh) ? MASA : null;
     if (!room) return;
     const [strength, shelter, masked] = room, key = source.id + ':' + strength + masked;
     if (!variants.has(key)) {
       const m = source.clone(), compile = source.onBeforeCompile;
-      const program = source.customProgramCacheKey() + '-room' + (masked ? '-plan' : '');
+      const program = source.customProgramCacheKey() + (shelter ? '-hall' : '-room') + (masked ? '-plan' : '');
       m.customProgramCacheKey = () => program;
       m.onBeforeCompile = (shader, renderer) => {
         compile.call(source, shader, renderer);
         shader.uniforms.roomLevel = level;
+        shader.uniforms.hallFill = hall;
         shader.uniforms.roomShare = {value: new THREE.Vector2(strength, shelter)};
         if (masked) {
           shader.uniforms.roofMap = {value: plan.map};
@@ -518,12 +522,13 @@ function roomLight(scene) {
             '#include <project_vertex>', `#include <project_vertex>
             vRoof = ((modelMatrix * vec4(transformed, 1.)).xz - roofFrame.xy) * roofFrame.z;`);
         }
-        shader.fragmentShader = 'uniform float roomLevel; uniform vec2 roomShare;\n' +
+        shader.fragmentShader = 'uniform float roomLevel; uniform vec2 roomShare; uniform vec3 hallFill;\n' +
           (masked ? 'uniform sampler2D roofMap; varying vec2 vRoof;\n' : '') +
           shader.fragmentShader.replace('#include <lights_fragment_end>', `
-          float room = roomLevel * ${masked ? 'texture2D(roofMap, vRoof).r' : '1.'};
+          float room = ${masked ? 'texture2D(roofMap, vRoof).r' : '1.'};
           // Fittings hang overhead and pale floors return part of the light.
-          irradiance += room * roomShare.x * vec3(1.18,.80,.43) * (.72 + .28 * dot(normal, viewMatrix[1].xyz));
+          irradiance += room * ${shelter ? 'hallFill' : 'roomLevel * roomShare.x * vec3(1.18,.80,.43)'}
+            * (.72 + .28 * dot(normal, viewMatrix[1].xyz));
           #include <lights_fragment_end>
           reflectedLight.directDiffuse *= 1. - room * roomShare.y;
           reflectedLight.directSpecular *= 1. - room * roomShare.y;`);
@@ -532,7 +537,7 @@ function roomLight(scene) {
     }
     mesh.material = variants.get(key);
   });
-  return level;
+  return {level, hall: hall.value};
 }
 
 const shadowCasters = new Set([
@@ -682,7 +687,7 @@ export function createAtmosphere(scene, renderer, camera) {
     ['exposure', renderer, 'toneMappingExposure'], ['bloom', bloomDials],
     ['vignette', grade.gradeVignette, 'value'], ['curve', grade.gradeCurve, 'value'],
     ['shade', grade.gradeShade.value], ['light', grade.gradeLight.value],
-    ['room', room, 'value'], ['skyShare', skyShare, 'value'], ['haloSprites', live, 'sprites'], ['wash', live, 'wash'],
+    ['room', room.level, 'value'], ['hallFill', room.hall], ['skyShare', skyShare, 'value'], ['haloSprites', live, 'sprites'], ['wash', live, 'wash'],
     ...Object.entries(lamps).map(([type, level]) => ['lamps.' + type, level])
   ], PRESETS);
   const spriteList = [...sprites], washList = [...washes];
