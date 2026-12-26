@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { groundStone } from './atmosphere.js';
 import { configure, metal, surface as finishSet } from './textures.js';
 import { finishInstances } from './instances.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -266,7 +267,8 @@ function paving(world,m) {
   const marble=world.walkableFloors[0].material;
   return new THREE.ShaderMaterial({
     ...inlayOffset,
-    uniforms:{rockMap:{value:marble.map}, screenMap:{value:m.pane.map},
+    uniforms:{courtyardSky:{value:null},maxMip:{value:0},lightMode:{value:1},
+      rockMap:{value:marble.map}, screenMap:{value:m.pane.map},
       finishMap:{value:marble.roughnessMap}, polishMap:{value:marble.normalMap}},
     vertexShader:`
       varying vec3 point, eye;
@@ -276,6 +278,10 @@ function paving(world,m) {
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
       }`,
     fragmentShader:`
+      uniform samplerCube courtyardSky;
+      uniform float maxMip;
+      uniform int lightMode;
+      uniform mat4 modelMatrix;
       uniform sampler2D rockMap, screenMap, finishMap, polishMap;
       varying vec3 point, eye;
       float stripe(float d,float r,float footprint) {
@@ -301,8 +307,16 @@ function paving(world,m) {
         inlay=max(inlay,max(stripe(abs(p.y)-.23,.043,span.y),stripe(repeatAt(p.x-4.5,9.),.023,span.x)));
         inlay=max(inlay*aisle,max(stripe(rim-7.9,.12,radial),stripe(rim-8.22,.036,radial)));
         float edge=exp(-max(0.,11.-abs(p.y))*.8);
-        float pier=length(vec2(repeatAt(p.x-4.5,9.),abs(p.y)-10.65));
-        float ao=aisle*(.17*edge+.44*exp(-pier*1.2));
+        vec2 pier=abs(vec2(repeatAt(p.x-4.5,9.),abs(p.y)-10.65));
+        float clearance=length(max(pier-.71,0.));
+        float ao=aisle*(.14*edge+.26*exp(-clearance*2.2));
+        // The eight round pillars in each drum are offset by half a bay.
+        // Fold to one octant without an atan or a per-fragment loop.
+        vec2 v=abs(vec2(p.x-(p.x<67.5?-121.:256.),p.y));
+        vec2 octant=vec2(max(v.x,v.y),min(v.x,v.y));
+        vec2 center=vec2(.92387953,.38268343)*(point.y<6.?10.24:10.22);
+        float toe=max(0.,length(octant-center)-(point.y<6.?.88:.64));
+        ao+=.27*(1.-smoothstep(0.,1.25,toe));
         if(point.y<6.) ao+=.7*(1.-smoothstep(4.,7.,rim));
         vec3 stone=plate*vec3(.54,.53,.51)*(.96+.08*variation)*(1.-.46*joint)*(1.-ao);
         stone=mix(stone,plate*.044,inlay);
@@ -332,7 +346,19 @@ function paving(world,m) {
         sky*=step(13.5,abs(p.x+windowRay*ray.x))*aisle;
         float spot=length(vec2(repeatAt(reflected.x,9.),abs(reflected.y)-6.75));
         vec3 bounce=vec3(1.,.88,.65)*(.08*exp(-sq(spot/1.3))+.58*exp(-sq(spot/(.16+.37*blur))))*aisle;
-        bounce+=vec3(.27,.37,.46)*sky;
+        // Only the cutouts facing the exterior see open sky. The rear
+        // of the hall retains its analytic chandelier and tube reflections.
+        vec3 reflectedDir=normalize(mat3(modelMatrix)*vec3(ray.x,1.,ray.z));
+        float mip=maxMip*rough*(2.-rough);
+        vec3 daylight=textureLod(courtyardSky,reflectedDir,mip).rgb;
+        bounce+=.92*sky*daylight*(.42+.48*blur);
+        if(lightMode==2) {
+          sun*=vec3(.66,.28,.12);
+          stone*=vec3(.94,.81,.73);
+        } else if(lightMode==3) {
+          sun=vec3(0.);
+          stone*=vec3(.60,.64,.72);
+        }
         vec2 tube=p+ray.xz*5.4;
         float led=exp(-sq(repeatAt(tube.y,4.)/(.16+.5*blur)))*(1.-smoothstep(8.,10.,abs(tube.y)));
         bounce+=vec3(.006,.56,.28)*led*run(tube.x)*(1.-smoothstep(3.,10.,length(ray.xz)));
@@ -928,6 +954,9 @@ export function buildMasa(scene,world,riwaq,exterior) {
   }
   corridor(m,base,root,solid);
   staircases(m,base,root,solid,register);
+  groundStone(root,new Set(['Mas’a • round rotunda columns','Mas’a • veined piers and wall lamps',
+    'Mas’a • open portal soffits','Mas’a • west aisle and returns','Mas’a • recessed triple lights']),
+    [base,upper],[9.47,upper-.46,15.83,20.14]);
   // Omit the gallery from the courtyard mirror only.
   root.traverse(o=>o.layers.set(5));
   const stops={

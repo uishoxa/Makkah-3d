@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { groundStone } from './atmosphere.js';
 import { configure, surface, metal, reflection } from './textures.js';
 import { finishInstances } from './instances.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -576,11 +577,10 @@ function colliderIndex() {
   return {add,constrain};
 }
 
-// These static shadows are projected onto the level Mataf apron once. This
-// reserves the high-resolution daylight shadow map for the central precinct.
-function shadeApron(root, bays, sun) {
+// One contact field for all presets. Directional shadows now come from
+// the cached PCF map, so there is no baked sun direction on the apron.
+function shadeApron(root, bays, contacts, polished) {
   const extent=184;
-  const project = new THREE.Vector2(-sun.x/sun.y,-sun.z/sun.y);
   const map=canvasTexture(2048,(ctx,n)=>{
     ctx.translate(n/2,n/2);
     ctx.scale(n/extent,n/extent);
@@ -591,24 +591,6 @@ function shadeApron(root, bays, sun) {
       ctx.fillStyle=color;
       ctx.fill();
     }
-    const shade='#1c2635';
-    for (const bay of bays) {
-      const {a,b,historic,entrance}=bay;
-      const scale=historic ? SETBACK : 1;
-      const at=(p,t,h)=>p.clone().multiplyScalar(t).addScaledVector(project,h);
-      const decks=entrance ? [ROOF] : [6,12,ROOF];
-      for (const level of decks) {
-        fill([at(a,scale,level),at(b,scale,level),at(b,REAR,level),at(a,REAR,level)],shade);
-      }
-      for (const p of [a,b]) {
-        const tangent=b.clone().sub(a).normalize().multiplyScalar(.77);
-        const base=at(p,scale,0), top=at(p,scale,ROOF);
-        fill([base.clone().sub(tangent),base.clone().add(tangent),
-          top.clone().add(tangent),top.clone().sub(tangent)],shade);
-      }
-      if (historic) fill([at(a,1,7.6),at(b,1,7.6),at(b,SETBACK,7.6),at(a,SETBACK,7.6)],shade);
-    }
-
     for (const {a,b,entrance} of bays) {
       const center=a.clone().lerp(b,.5);
       const start=center.clone().multiplyScalar(.98);
@@ -619,17 +601,33 @@ function shadeApron(root, bays, sun) {
       gradient.addColorStop(.76,'rgba(36,30,24,.72)');
       gradient.addColorStop(1,'rgba(24,20,20,.16)');
       if (!entrance) fill([a,b,b.clone().multiplyScalar(REAR),a.clone().multiplyScalar(REAR)],gradient);
-      for (const p of [a,a.clone().multiplyScalar(REAR)]) {
-        const occlusion=ctx.createRadialGradient(p.x,p.y,.4,p.x,p.y,2.3);
-        occlusion.addColorStop(0,'#261f1a');
-        occlusion.addColorStop(1,'rgba(32,23,12,0)');
-        ctx.fillStyle=occlusion;ctx.fillRect(p.x-2.3,p.y-2.3,4.6,4.6);
-      }
+    }
+    for (const {point:p,radius:r} of contacts) {
+      const outer = r + 1.22;
+      const shade = ctx.createRadialGradient(p.x,p.y,r,p.x,p.y,outer);
+      shade.addColorStop(0,'rgba(28,21,16,.96)');
+      shade.addColorStop(.35,'rgba(31,24,17,.43)');
+      shade.addColorStop(1,'rgba(31,24,17,0)');
+      ctx.fillStyle=shade;
+      ctx.fillRect(p.x-outer,p.y-outer,outer*2,outer*2);
     }
   });
   map.wrapS=map.wrapT=THREE.ClampToEdgeWrapping;
+  // The upper floors follow the same footprint. Use the atlas alpha
+  // without a second mesh or interfering with walkable deck raycasts.
+  polished.onBeforeCompile = shader => {
+    shader.uniforms.arcadeAO = {value:map};
+    shader.vertexShader = 'varying vec3 deckPoint;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\n deckPoint=position;');
+    shader.fragmentShader = 'uniform sampler2D arcadeAO; varying vec3 deckPoint;\n'+
+      shader.fragmentShader.replace('#include <opaque_fragment>', `
+        float contact = texture2D(arcadeAO, .5+deckPoint.xz*vec2(1.,-1.)/${extent}.).a;
+        outgoingLight *= 1.-.29*contact*(1.-step(13.,deckPoint.y));
+        #include <opaque_fragment>`);
+  };
   const shade=new THREE.Mesh(new THREE.PlaneGeometry(extent,extent),
-    new THREE.MeshBasicMaterial({map,transparent:true,depthWrite:false,opacity:.32}));
+    new THREE.MeshBasicMaterial({map,transparent:true,depthWrite:false,opacity:.34,
+      polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
   shade.name='Riwaq • apron shading';
   shade.rotation.x=-PI/2;
   shade.position.y=.009;
@@ -1233,7 +1231,7 @@ function galleryInterior(root,m,colliders) {
   return {soffit,furnish,finish};
 }
 
-export function buildRiwaq(scene, sunDirection) {
+export function buildRiwaq(scene) {
   const bays=layout(scene);
   const root=new THREE.Group();
   root.name='Riwaq';
@@ -1246,7 +1244,9 @@ export function buildRiwaq(scene, sunDirection) {
   const colliders=colliderIndex();
   const interior=galleryInterior(root,m,colliders);
 
+  const contacts = [];
   function support(template,point,yaw,w,d,height) {
+    contacts.push({point,radius: .5 * Math.max(w,d)});
     template.place(point,yaw);
     colliders.add(point,yaw,w,d,height);
   }
@@ -1333,7 +1333,11 @@ export function buildRiwaq(scene, sunDirection) {
   }
   const walkableFloors=[floor.finish(),interior.finish()];
   for (const assembly of [...Object.values(modern),...Object.values(historic), rear.bay, rear.screen, rear.crown]) assembly.emit(root);
-  shadeApron(root,bays,sunDirection);
+  shadeApron(root,bays,contacts,polished);
+  groundStone(root,new Set(['Marble piers and capitals','Inner gallery piers',
+    'Ground floor archways','Pointed arches and carved spandrels','Rear aisle and recessed screens',
+    'Upper mashrabiya and recessed niches','Cornice and roof rail']),[0,6,12],[5.15,11.22,12.73,19.72]);
+  groundStone(root,new Set(['Historic stone columns','Historic sandstone arches']),[0],[3.82,7.16]);
   scene.add(root);
   // The outer roof shares these exact slab vertices. Expose a copy so
   // exterior builders never need to guess the ring from pier instances.

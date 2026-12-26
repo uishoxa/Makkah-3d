@@ -21,7 +21,7 @@ export const renderer = new THREE.WebGLRenderer({
 export const updatables = [];
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = .93;
+renderer.toneMappingExposure = 1;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.autoUpdate = false;
 initTextures(renderer);
@@ -33,7 +33,7 @@ camera.layers.enable(2);
 const sunDirection = daylight.clone();
 const world = buildWorld(scene, renderer);
 const kaaba = buildKaaba(scene);
-const riwaq = buildRiwaq(scene, sunDirection);
+const riwaq = buildRiwaq(scene);
 export const exterior = buildMinarets(scene, world, riwaq, sunDirection);
 export const masa = buildMasa(scene, world, riwaq, exterior);
 export const skyline = buildSkyline(scene, exterior, sunDirection);

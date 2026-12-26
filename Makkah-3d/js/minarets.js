@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { groundStone } from './atmosphere.js';
 import { configure, surface, metal } from './textures.js';
 import { finishInstances } from './instances.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -1361,7 +1362,13 @@ export function buildMinarets(scene,world,riwaq,sunDirection) {
   }
   passageStructure(plan,inner,m,colliders,assemblies,halls);
   const hallCarpet=halls.finish();
+  groundStone(architecture,new Set(['Zone 1 • marble columns and luminous capitals',
+    'Zone 1 • carved pointed arches','Zone 1 • verde marble niches','Zone 1 • inner entrance arches',
+    'Zone 1 • portal linings']),[elevation],[elevation+7.44,elevation+15.84]);
   for(const assembly of assemblies) assembly.emit(architecture);
+  groundStone(architecture,new Set(['Marble passage supports','Grey marble perimeter bays',
+    'Square breccia minaret plinths','Ablaq portals • upper lancets and screens']),
+    [elevation],[elevation+15.3,elevation+16.56]);
   // Layer 3 is already visible to both player cameras and omitted from
   // the Mataf mirror. Keep roof ornaments out of that second render pass.
   const reflected=new Set(['Square breccia minaret plinths','Open octagonal minaret balconies',

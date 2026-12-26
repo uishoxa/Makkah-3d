@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { groundStone } from './atmosphere.js';
 import { configure, surface, metal } from './textures.js';
 import { finishInstances } from './instances.js';
 
@@ -339,7 +340,7 @@ function abrajFinishes(base) {
       ctx.strokeStyle='#fff1ac';ctx.lineWidth=3;ctx.stroke();
     }
   });
-  const reflective={roughness:.12,metalness:0,envMap,envMapIntensity:1.06};
+  const reflective={roughness:.12,metalness:0,envMap,envMapIntensity:1.02};
   // Vary blinds and the shade below each floor slab across the glazing.
   // Keep reflections view-dependent by modulating the physical glass shader.
   function glazing(color) {
@@ -1557,6 +1558,9 @@ export function buildSkyline(scene,exterior,sun=new THREE.Vector3(-.73,.94,-.96)
   portal(entrance,towerMaterials);
   entrance.emit(abraj,1,true).traverse(node=>node.layers.set(3));
   kit.emit(abraj);
+  const grade=abraj.position.y;
+  groundStone(abraj,new Set(['Abraj • granite entrance • stone','Abraj • granite entrance • fluted porphyry',
+    'Royal Clock Tower and six hotel wings • stone']),[grade],[grade+PODIUM_ROOF]);
   const hands=clockHands(abraj);
   const doors=revolvingDoors(abraj,towerMaterials);
   function update() {
