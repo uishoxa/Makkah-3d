@@ -13,7 +13,8 @@ const TAU = PI * 2;
 // [birds, lowest, highest, inner radius, outer radius, bunches]
 const COURT = [[40, 19.5, 23.5, 15, 21, 2], [62, 25, 31, 21, 31, 3], [70, 33, 40.5, 29, 40, 3]];
 // A smaller party turns over the forecourt, where the gate hides the court.
-const FORECOURT = [[30, 25, 34, 12, 17, 2]];
+// It stays inside the view from King Abdulaziz Gate's quick-travel stop.
+const FORECOURT = [[30, 16.5, 23.5, 9, 14, 2]];
 
 function dove() {
   const grey = new THREE.Color(0x8d96a3), pale = new THREE.Color(0xb4bbc4), dark = new THREE.Color(0x3d424a),
@@ -123,7 +124,7 @@ export function buildLife(scene, gates) {
   let seed = 41957;
   const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
   const south = gates.find(gate => gate.name === 'King Abdulaziz');
-  const away = south.center.clone().normalize().multiplyScalar(south.center.length() + 33);
+  const away = south.center.clone().normalize().multiplyScalar(south.center.length() + 21);
   const flocks = [[COURT, 0, 0, 0], [FORECOURT, away.x, away.y, 2.88]];
   const count = flocks.reduce((n, [tiers]) => n + tiers.reduce((k, tier) => k + tier[0], 0), 0);
   const orbit = new Float32Array(count * 4), gait = new Float32Array(count * 4), hub = new Float32Array(count * 3);
