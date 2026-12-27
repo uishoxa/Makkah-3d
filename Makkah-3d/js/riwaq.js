@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { groundStone } from './atmosphere.js';
-import { configure, surface, metal, reflection } from './textures.js';
+import { configure, surface, metal, reflection, sobelNormals } from './textures.js';
+import { directionBoard, BOARD, boardFinishes } from './wayfinding.js';
 import { finishInstances } from './instances.js';
 import { bounceFinishes, floorPool, ceilingHalo, wayfindingStand, signBoard, coolerStack, COOLERS, quranShelf, rahal, zamzamDispenser, uplight, woodFinishes, UPLIGHTS, SHELF, RAHAL, DISPENSER } from './fittings.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -184,9 +185,21 @@ function roundel(height = false) {
   }, height);
 }
 
+// Rounded strapwork for the pierced railings, from the carving's height plate.
+function reliefOf(bump) {
+  const source=bump.image,n=512;
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=n;
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  ctx.drawImage(source,0,0,n,n);
+  const pixels=ctx.getImageData(0,0,n,n).data;
+  const height=Float32Array.from({length:n*n},(_,i)=>pixels[4*i]/255);
+  ctx.putImageData(new ImageData(sobelNormals(height,n,n,2.4),n,n),0,0);
+  return configure(new THREE.CanvasTexture(canvas),false);
+}
 function finishes() {
   const marble = surface('marble');
-  const relief = carving('color'), bump = carving('bump');
+  const relief = carving('color'), bump = carving('bump'), screen = carving('screen');
   const standard = (color, options = {}) =>
     new THREE.MeshStandardMaterial({color,roughness:.64,...options});
   const stone = color => standard(color, {...marble, bumpScale:.1});
@@ -197,13 +210,15 @@ function finishes() {
     edge:standard(0xf4eee3), granite:standard(0x796f6a,{...surface('granite'),...reflection(.21)}), bronze:standard(0x896432,metal(.39,.84)),
     gold:standard(0xe4af54,metal(.26,.96)),
     steel:standard(0x9a9fa0,metal(.34)), dark:standard(0x494344),
-    teal:standard(0x136056), lattice:standard(0xc8af8a,{map:carving('screen'),alphaTest:.44,side:THREE.DoubleSide}),
+    teal:standard(0x136056), lattice:standard(0xc8af8a,{map:screen,alphaTest:.44,side:THREE.DoubleSide}),
     medallion:standard(0xffffff,{map:roundel(),bumpMap:roundel(true),bumpScale:.26,alphaTest:.5,roughness:.38}),
     glass:new THREE.MeshPhysicalMaterial({color:0x79b2ae,roughness:.14,transparent:true,opacity:.44,
       depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,clearcoat:1}),
     lamp:new THREE.MeshBasicMaterial({color:0xffe2a1,toneMapped:false}),
     light:new THREE.MeshBasicMaterial({color:0xfff8e9,toneMapped:false}),
     reflector:standard(0x1c1d20,{roughness:.6}),
+    mashrabiya:standard(0xb98a4c,{map:screen,normalMap:reliefOf(bump),alphaTest:.44,side:THREE.DoubleSide,...metal(.38,.62)}),
+    ledge:new THREE.MeshBasicMaterial({name:'Gallery ledge light',color:0x8a7450,toneMapped:false}),
     dome:standard(0xfffcf2,surface('limestone'))
   };
 }
@@ -358,14 +373,48 @@ function balustrade(m) {
   const rail = new Template('Recessed marble and glass balustrades');
   rail.box(m.marble,BAY,.91,.42,0,-.34,0);
   rail.box(m.relief,BAY,.55,.06,0,-.337,.231);
-  for (const y of [-.72,.044,.35,BALUSTRADE_TOP-.0425])
+  for (const y of [-.72,.044,.35])
     rail.box(m.edge,BAY,.085,.52,0,y,0);
+  // Polished capstone with a drip groove, two bevels and twin brass lines.
+  const top=BALUSTRADE_TOP, section=new THREE.Shape();
+  section.moveTo(.20,1.095);
+  for (const [z,y] of [[.20,1.095],[.235,1.125],[.30,1.132],[.315,1.150],[.315,1.190],[.283,top],
+    [-.283,top],[-.315,1.190],[-.315,1.150],[-.30,1.132],[-.235,1.125]]) section.lineTo(-z,y);
+  const cap=new THREE.ExtrudeGeometry(section,{depth:BAY,bevelEnabled:false}).translate(0,0,-BAY/2).rotateY(PI/2);
+  const at=cap.attributes.position,uv=cap.attributes.uv;
+  for (let i=0;i<at.count;i++) uv.setXY(i,at.getX(i)/3.6,(at.getZ(i)+at.getY(i))/3.6);
+  cap.setIndex(Array.from({length:at.count},(_,i)=>i));
+  rail.add(m.marble,cap);
+  for (const z of [-.19,.19]) rail.box(m.gold,BAY,.007,.014,0,top,z);
   rail.box(m.marble,BAY,.29,.32,0,.198,0);
-  rail.panel(m.glass,BAY,.79,0,.778,.04);
-  rail.box(m.steel,BAY,.058,.145,0,1.114,.05);
-  for (let i=-3;i<=3;i++)
-    rail.box(m.steel,.073,.81,.115,i*BAY/7,.756,.045);
+  rail.panel(m.mashrabiya,BAY,.72,0,.742,.04,9,.675);
+  for (const y of [.405,1.085]) rail.box(m.bronze,BAY,.034,.085,0,y,.04);
+  for (let i=-3;i<=3;i++) {
+    rail.box(m.bronze,.073,.70,.115,i*BAY/7,.744,.045);
+    rail.box(m.gold,.085,.03,.127,i*BAY/7,.744,.045);
+  }
   return rail;
+}
+
+// A toe line on the walk, a ledge line towards the court and a soft contact
+// strip along the kerb. The lines are emissive only.
+function kerbAccents(m) {
+  const kerb=new Template('Riwaq • gallery kerb accents');
+  kerb.box(m.ledge,BAY,.020,.022,0,.103,-.172);
+  kerb.box(m.ledge,BAY,.024,.024,0,-.777,.215);
+  const map=canvasTexture(64,(ctx,n)=>{
+    const fall=ctx.createLinearGradient(0,0,0,n);
+    fall.addColorStop(0,'rgba(24,20,16,0)');
+    fall.addColorStop(.6,'rgba(24,20,16,.18)');
+    fall.addColorStop(1,'rgba(24,20,16,.62)');
+    ctx.fillStyle=fall;ctx.fillRect(0,0,n,n);
+  });
+  map.wrapS=map.wrapT=THREE.ClampToEdgeWrapping;
+  // v = 1 is the open floor, v = 0 the kerb.
+  const strip=new THREE.PlaneGeometry(BAY,.62).rotateX(-PI/2);
+  kerb.add(new THREE.MeshBasicMaterial({map,transparent:true,depthWrite:false,
+    polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),strip,0,.019,-.565);
+  return kerb;
 }
 
 function buildModern(m) {
@@ -405,7 +454,7 @@ function buildModern(m) {
   }
   for (const y of [5.22,11.26,19.74])
     chamferedPier(back,m.marble,1.55,.39,1.54,y,.205);
-  return {pier:modernPier(m),facade,lower,rail:balustrade(m),parapet,mast,back};
+  return {pier:modernPier(m),facade,lower,rail:balustrade(m),kerb:kerbAccents(m),parapet,mast,back};
 }
 
 // The outer aisle is open at grade. Screened side panels narrow each exit
@@ -1173,6 +1222,19 @@ function galleryInterior(root,m,colliders) {
   pools.add(bounceFinishes().floor,floorPool(1));
   const halos=new Template('Riwaq • chandelier ceiling halos');
   halos.add(bounceFinishes().ceiling,ceilingHalo(1));
+  const spots=new Template('Riwaq • recessed downlights');
+  spots.add(m.brass ?? m.gold,new THREE.LatheGeometry([[.078,-.004],[.082,-.022],[.112,-.026],[.128,-.010],[.130,.004]]
+    .map(p=>new THREE.Vector2(...p)).reverse(),18));
+  spots.add(m.lamp,new THREE.CircleGeometry(.080,16).rotateX(PI/2),0,-.008,0);
+  spots.add(bounceFinishes().ceiling,ceilingHalo(1.15),0,-.012,0);
+  // One board per quarter of the ring, read by walkers in both directions.
+  const boards=Array.from({length:4},(_,sector)=>{
+    const board=new Template('Riwaq • illuminated direction boards '+(sector+1));
+    directionBoard(board,2*sector,2*sector+1,-PI/2);
+    return board;
+  });
+  const hangers=new Template('Riwaq • direction board hangers');
+  for (const z of [-1.6,1.6]) hangers.add(boardFinishes().frame,new THREE.CylinderGeometry(.022,.022,1,8),0,.5,z);
   const contact=new Template('Cart contact shade');
   const shade=canvasTexture(256,(ctx,n)=>{
     const gradient=ctx.createRadialGradient(n/2,n/2,0,n/2,n/2,n/2);
@@ -1214,6 +1276,9 @@ function galleryInterior(root,m,colliders) {
       const w=Math.min(frame.width*.92,8.4),d=Math.min(depth/divisions*.94,7.4);
       pools.place(center,frame.yaw,w,1,d,below+.036);
       halos.place(center,frame.yaw,w*.86,1,d*.86,y-.03);
+      const axis=new THREE.Vector2(cos(frame.yaw),-sin(frame.yaw));
+      for (const u of [-1,1]) for (const v of [-1,1])
+        spots.place(center.clone().addScaledVector(axis,u*frame.width*.33).addScaledVector(frame.inward,v*depth/divisions*.32),frame.yaw,1,1,1,y-.012);
     }
     beam(radial(a,outer),radial(b,outer),y);
     beam(radial(a,inner),radial(a,outer),y);
@@ -1279,6 +1344,15 @@ function galleryInterior(root,m,colliders) {
       }
     }
   }
+  // Hung under the cross beams, at least 3.8 m clear of the floor.
+  function direct(bay,pierYaw,front) {
+    const spot=bay.a.clone().multiplyScalar((front+REAR)/2);
+    for (const level of [0,6,12]) {
+      const y=level+(level===12?5.2:4.2),top=(level===12?ROOF:level+6)-.5;
+      boards[bay.sector].place(spot,pierYaw,1,1,1,y);
+      hangers.place(spot,pierYaw,1,top-y-BOARD.height/2,1,y+BOARD.height/2);
+    }
+  }
   function finish() {
     ceiling.finish(root);
     beams.emit(root);
@@ -1291,7 +1365,7 @@ function galleryInterior(root,m,colliders) {
     root.add(racks);
     // Named groups let the expansion halls reuse these exact batches. The
     // courtyard mirror cannot resolve them, so keep them out of that pass.
-    for(const assembly of [shelves,green,burgundy,dispensers,stacks,pools,halos]) {
+    for(const assembly of [shelves,green,burgundy,dispensers,stacks,pools,halos,spots,hangers,...boards]) {
       const group=new THREE.Group();
       group.name=assembly.name;
       assembly.emit(group);
@@ -1300,7 +1374,7 @@ function galleryInterior(root,m,colliders) {
     }
     return carpets.finish(root);
   }
-  return {soffit,furnish,finish};
+  return {soffit,furnish,direct,finish};
 }
 
 export function buildRiwaq(scene) {
@@ -1332,6 +1406,7 @@ export function buildRiwaq(scene) {
   }
   function placeRail(center,yaw,scale,level) {
     modern.rail.place(center,yaw,scale,1,1,level);
+    modern.kerb.place(center,yaw,scale,1,1,level);
     colliders.add(center,yaw,BAY*scale,.52,level+BALUSTRADE_TOP,level+BALUSTRADE_BASE,true);
   }
   function placeParapet(center,yaw,scale) {
@@ -1358,6 +1433,10 @@ export function buildRiwaq(scene) {
     const front=bay.historic ? SETBACK : 1;
     const frontWidth=width*front/BAY;
     interior.furnish(bay,frame,inward,pierYaw,i,bay.historic!==prev.historic);
+    // Boards stand one bay inside each end of a run and near its middle.
+    const run=bays.filter(other=>other.sector===bay.sector && !other.entrance),place=run.indexOf(bay);
+    if (bay.historic===prev.historic && [1,Math.floor(run.length/2),run.length-1].includes(place))
+      interior.direct(bay,pierYaw,front);
     modern.facade.place(point(front),yaw,frontWidth);
     placeParapet(point(front),yaw,frontWidth);
     support(modern.pier,a.clone().multiplyScalar(front),pierYaw,1.74,1.54,ROOF);

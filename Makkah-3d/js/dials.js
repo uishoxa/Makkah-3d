@@ -13,11 +13,15 @@ export const dials = {
   // Extra air between the mosque and the towers directly behind it.
   veil: {value: 0},
   // Opacity of the aerial haze layers in front of the mountain ridges.
-  haze: {value: 0}
+  haze: {value: 0},
+  // Cooling mist at the gate approach, by day only, and its clock.
+  mist: {value: 0},
+  time: {value: 0}
 };
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 export function animateDials(seconds) {
+  dials.time.value = calm.matches ? 0 : seconds;
   // About 30 flashes a minute with a soft attack, as on real obstruction lights.
   const flash = Math.max(0, Math.sin(seconds * 3.1));
   dials.blink.value = dials.aviation.value * (calm.matches ? .6 : .12 + .88 * flash * flash);

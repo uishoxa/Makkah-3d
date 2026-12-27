@@ -641,56 +641,101 @@ function granite() {
   const finish=new THREE.MeshStandardMaterial({vertexColors:true,...finishSet('outcrop')});
   function outcrop(root,center,base) {
     const pieces=[];
-    function boulder(x,y,z,w,h,d,detail) {
-      const g=new THREE.IcosahedronGeometry(1,detail);
+    // The seeded sequence still places and proportions every boulder. The
+    // finer mesh adds ridged octaves, bedding terraces and cut fissures.
+    function boulder(x,y,z,w,h,d,detail,fine) {
+      const g=new THREE.IcosahedronGeometry(1,fine);
       const pos=g.attributes.position,uv=g.attributes.uv;
-      const rgb=new THREE.BufferAttribute(new Float32Array(pos.count*3),3);
       const a=random()*TAU,tilt=random()*.52-.26,offset=random()*70;
-      const tint=new THREE.Color().lerpColors(new THREE.Color(0x756c61),new THREE.Color(0xc3aea0),random());
+      const tint=new THREE.Color().lerpColors(new THREE.Color(0x857d72),new THREE.Color(0xccbdab),random());
+      // One draw per vertex of the original mesh keeps later boulders in place.
+      for(let i=60*(detail+1)**2;i>0;i--) random();
+      const ids=new Uint32Array(pos.count),seen=new Map(),P=[],shades=[];
+      const size=min(w,h,d),ca=cos(a),sa=sin(a);
+      const ramp=(lo,hi,v)=>{const t=max(0,min(1,(v-lo)/(hi-lo)));return t*t*(3-2*t);};
       for(let i=0;i<pos.count;i++) {
         let u=pos.getX(i),v=pos.getY(i),t=pos.getZ(i);
+        const key=(Math.round((u+1)*2e4)*40009+Math.round((v+1)*2e4))*40009+Math.round((t+1)*2e4);
+        let id=seen.get(key);
+        if(id!==undefined) {ids[i]=id;continue;}
+        id=ids[i]=seen.size;seen.set(key,id);
+        const du=u,dv=v,dt=t;
         const s=1/max(abs(u),abs(v)*1.08,abs(t),abs(.64*u+.56*v-.7*t),.77);
         const px=u*w+offset+t*d*.44,py=v*h-t*d*.65+offset;
         let disp=0;
-        for(let j=1;j<=16;j*=2) disp+=noise(px*j,py*j)*.169/j;
-        const scale=s*(.91+disp);
+        for(let k=1;k<=16;k*=2) disp+=noise(px*k,py*k)*.169/k;
+        // Sharp crests where the noise crosses zero, weathered hollows between.
+        let ridge=0,amp=.52;
+        for(let k=2.3;k<30;k*=2.17) {
+          const crest=1-abs(noise(px*k+11,py*k-t*k*.6));
+          ridge+=crest*crest*amp;amp*=.5;
+        }
+        const cut=abs(noise(px*1.35+37+.3*noise(px*5,py*5),py*.95-t*1.7));
+        const crack=1-ramp(.018,.125,cut);
+        const scale=s*(.91+disp)+.17*(ridge-.52)-.15*crack*(.5+.5*ridge);
         u*=scale*w;v*=scale*h;t*=scale*d;
         v+=u*tilt+.108*noise(px*3,py*3);
         const split=floor((v+.36*u)*3.3);
         u+=.127*sin(split*4+offset);
         t+=.069*cos(split*7);
         v=.62*v+.38*(split/3.3-.36*u);
-        const X=x+u*cos(a)-t*sin(a),Z=z+u*sin(a)+t*cos(a),Y=y+v;
-        pos.setXYZ(i,X,Y,Z);
-
+        // Thin bedding: treads weather back under each harder lip.
+        const bed=(v+.22*u)*7.5+1.4*noise(px*.9,py*.9),step=bed-floor(bed);
+        const lip=.045*size*(ramp(.12,.42,step)-.6);
+        u+=du*lip;t+=dt*lip;
+        const X=x+u*ca-t*sa,Z=z+u*sa+t*ca,Y=y+v+dv*lip*.3;
+        P.push(X,Y,Z);
+        // Charcoal dust in fissures and under lips, pale worn edges on top.
         const cleft=abs(noise(1.3*X+Z*.4,1.7*Y-Z));
-        const shade=(.87+.39*noise(px*4,py*4)+.32*random())*(.5+.5*min(1,cleft*9))*(.53+.47*min(1,max(0,Y)*.94));
-        rgb.setXYZ(i,tint.r*shade,tint.g*shade,tint.b*shade);
+        const hollow=max(crack,.75*(1-ramp(.03,.19,cleft)),.55*(1-ramp(.05,.26,step)),.6*(1-ramp(.30,.62,ridge)));
+        const worn=ramp(.66,1.0,ridge)*(1-crack);
+        const grain=.90+.20*noise(px*4,py*4)+.10*noise(px*31,py*31);
+        const ground=.45+.55*min(1,max(0,Y)*1.3);
+        const lit=grain*ground,dust=[.050,.047,.045],pale=[.80,.72,.62];
+        [tint.r,tint.g,tint.b].forEach((c,k)=>{
+          const stone=c*(1-.55*worn)+pale[k]*.55*worn;
+          shades.push(lit*(stone*(1-hollow*.92)+dust[k]*hollow*.92));
+        });
       }
-      g.setAttribute('color',rgb);g.computeVertexNormals();
-      // Project each unshared triangle from its dominant axis so vertical
-      // fractures and the flat top both retain the grain at the same scale.
-      const normal=g.attributes.normal;
-      for(let i=0;i<pos.count;i++) {
-        const nx=abs(normal.getX(i)),ny=abs(normal.getY(i)),nz=abs(normal.getZ(i));
-        uv.setXY(i,(nx>max(ny,nz)?pos.getZ(i):pos.getX(i))/2.2,
-          (ny>max(nx,nz)?pos.getZ(i):pos.getY(i))/2.2);
+      const n=pos.count,xyz=new Float32Array(3*n),rgb=new Float32Array(3*n),normals=new Float32Array(3*n);
+      const smooth=new Float32Array(P.length);
+      for(let i=0;i<n;i++) for(let k=0;k<3;k++) {xyz[3*i+k]=P[3*ids[i]+k];rgb[3*i+k]=shades[3*ids[i]+k];}
+      for(let i=0;i<n;i+=3) {
+        const o=3*i,ax=xyz[o+3]-xyz[o],ay=xyz[o+4]-xyz[o+1],az=xyz[o+5]-xyz[o+2];
+        const bx=xyz[o+6]-xyz[o],by=xyz[o+7]-xyz[o+1],bz=xyz[o+8]-xyz[o+2];
+        const N=[ay*bz-az*by,az*bx-ax*bz,ax*by-ay*bx];
+        for(let q=0;q<3;q++) for(let k=0;k<3;k++) {normals[o+3*q+k]=N[k];smooth[3*ids[i+q]+k]+=N[k];}
+        // Project each triangle from its dominant axis so vertical fractures
+        // and the flat top both retain the grain at the same scale.
+        const nx=abs(N[0]),ny=abs(N[1]),nz=abs(N[2]);
+        for(let q=0;q<3;q++) uv.setXY(i+q,(nx>max(ny,nz)?xyz[o+3*q+2]:xyz[o+3*q])/2.2,(ny>max(nx,nz)?xyz[o+3*q+2]:xyz[o+3*q+1])/2.2);
       }
+      // Soft shading across weathered faces, with a trace of the hard facets.
+      const unit=(v,o)=>1/(Math.hypot(v[o],v[o+1],v[o+2])||1);
+      for(let i=0;i<n;i++) {
+        const o=3*i,j=3*ids[i],f=.38*unit(normals,o),q=.62*unit(smooth,j);
+        for(let k=0;k<3;k++) normals[o+k]=normals[o+k]*f+smooth[j+k]*q;
+        const e=unit(normals,o);
+        for(let k=0;k<3;k++) normals[o+k]*=e;
+      }
+      g.setAttribute('position',new THREE.BufferAttribute(xyz,3));
+      g.setAttribute('normal',new THREE.BufferAttribute(normals,3));
+      g.setAttribute('color',new THREE.BufferAttribute(rgb,3));
       pieces.push(g);
     }
     const tall=center===safa;
-    boulder(0,.52,0,3.32,1.69,3.05,23);
+    boulder(0,.52,0,3.32,1.69,3.05,23,32);
     for(let i=0;i<8;i++) {
       const a=i*2.4, r=1.25+random()*.87;
-      boulder(sin(a)*r,1.14+random()*(tall?1.09:.69),cos(a)*r,1.42,1.12+random()*.68,1.39,15);
+      boulder(sin(a)*r,1.14+random()*(tall?1.09:.69),cos(a)*r,1.42,1.12+random()*.68,1.39,15,18);
     }
     for(let i=0;i<25;i++) {
       const a=i*2.4, r=3+random()*.81;
-      boulder(sin(a)*r,.12+random()*.56,cos(a)*r,.71+random()*.39,.57+random()*.87,.91,8);
+      boulder(sin(a)*r,.12+random()*.56,cos(a)*r,.71+random()*.39,.57+random()*.87,.91,8,10);
     }
     for(let i=0;i<40;i++) {
       const a=random()*TAU,r=4+random()*.94;
-      boulder(r*sin(a),.04,r*cos(a),.18+random()*.34,.2+random()*.39,.42,4);
+      boulder(r*sin(a),.04,r*cos(a),.18+random()*.34,.2+random()*.39,.42,4,5);
     }
     const hill=new THREE.Mesh(mergeGeometries(pieces),finish);
     hill.name=tall?'Mount Safa • granite':'Mount Marwah • granite';

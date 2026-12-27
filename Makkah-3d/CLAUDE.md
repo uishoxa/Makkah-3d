@@ -13,6 +13,7 @@ The full project guide is imported here:
 - Keep the Step 1 PBR textures, Step 2 PMREM reflections and contact shading, Step 3 macro tint and fittings, and Step 4 presets, bloom tiers and grade.
 - Change lighting only through `PRESETS` and `EMISSION` in `js/atmosphere.js`. Only tagged light sources may bloom.
 - Keep the expansion halls finished up to every wall: no bare slab, no black bays, and rahals only on carpet.
+- Keep the gate doors open and every gate passage walkable.
 - Keep both planar mirrors at 512 lines or less, and never use `transmission` or extra lights for realism. Use the light-bounce decals.
 - Check for zero console errors before committing.
 
@@ -23,3 +24,4 @@ The full project guide is imported here:
 - **Expansion prayer halls: complete.** Full ceiling, two-storey walls, carpets, inlays and fittings across the whole footprint.
 - **v3.0 Hyper-Realism: complete.** Planar marble reflections, hero craftsmanship, baked light bounce, parallax hotel rooms and street-level props.
 - **v3.5 Photorealism micro-refinement: complete.** Honed marble reflections, readable Kiswah weave, varied skyline with aerial veil, Mas’a rails and vents, tighter floodlights.
+- **v4.0 Gates, piazza and transition zones: sections 1–4 complete.** Named gates with bronze doors, direction boards, banded piazza and pierced gallery railings. The Safa and Marwah bedrock is upgraded, but that part of the brief was cut off.

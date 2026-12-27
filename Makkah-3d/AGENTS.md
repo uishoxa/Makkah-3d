@@ -12,6 +12,7 @@
 - `js/riwaq.js` builds the three-tier inner arcades, coffered ceilings, chandeliers, and Zamzam stations.
 - `js/minarets.js` builds the monumental gates and minarets and integrates the detailed expansion prayer halls from `js/halls.js`, which cover the whole outer footprint.
 - `js/fittings.js` holds the shared micro-details: Quran shelves, rahals, Zamzam dispensers, crowd stanchions and recessed uplights.
+- `js/gates.js` adds the gate name plaques, open bronze doors, engraved panels and facade lighting. `js/wayfinding.js` owns the bundled Arabic font, the inscription helper and the direction-board atlas. `js/piazza.js` lays the banded forecourt and its rails, bollards, site maps and mist.
 - `js/dials.js` holds the uniforms shared by the scene builders and the lighting presets: window occupancy, spire pulse, aviation blink, aerial veil and valley haze.
 - **Zone 2 completed** — `js/masa.js` builds the two-level Mas'a, Safa and Marwah rotundas, stairways, and green-lit jogging section. The controller registers the decks, balconies, landings, and treads. Press `M` to cycle through the gallery views.
 - **Zone 3 completed** — `js/skyline.js` builds the Abraj Al Bait podium, recessed granite portal, six hotel wings, clock shaft, four Makkah-time dials, and jeweled spire. Use `#portal` for the walking approach and `#tower` or `#clock` for aerial views. The module also builds Jabal Omar and the Makkah mountains.
@@ -178,6 +179,24 @@ The optimized version uses smaller relief maps, shared slab images and single OR
 - In headless Chromium with SwiftShader, all 14 view transforms matched v3.0. The only earlier batches that changed are the floodlight masts and the Jabal Omar and city stone. There are 748 mesh records and 601 instanced batches, all with valid bounds. Both sa’i lanes, the divider gaps, the upper gallery, the hall routes, the Hijr, tawaf and the Maqam ring were clear. No viewer console errors appeared at keys 4, 5, 7, 8 and 9 in all three modes.
 - Six further preset changes left texture, geometry and program counts unchanged. One light casts shadows and auto-update is off.
 - Paired software frame times were within about 10% of v3.0 at the Mataf, the hall and the Mas’a, which is inside the noise of this machine. The aerial tower view rose from 718 to 930 ms in one run. **60 FPS on a laptop GPU remains unverified.**
+
+## v4.0 — Monumental gates, piazza and transition zones
+
+**Sections 1–4 complete. Section 5, the Safa and Marwah bedrock, follows the part of the brief that arrived: it was cut off in the middle of the crevice and ridge colours.** Layouts, teleports, presets, walkable floors and the single cached shadow map are unchanged. The brief also names `js/life.js`, a drone mode (`O`) and audio (`U`). None of these exists in this repository.
+
+- **Lettering** — Amiri Bold (OFL, `vendor/fonts`) is loaded by a top-level `await` in `js/wayfinding.js` before any new canvas is painted. It is a classical Naskh. No freely licensed Thuluth was found, so `inscribe` gives it taller proportions. If the font fails to load, a system face is used.
+- **Gates** — All five gates share one plaque atlas, with a coverage plate for relief, gilding and polish. The door leaves stand open at 72° against the jambs and leave 5.4 m clear. Keep that opening: the passages are walking routes. Leaves rotate rather than mirror, because an instanced mirror would flip its faces. Exit boards hang under the centre soffits.
+- **Direction boards** — One atlas row per direction and quarter of the ring. Clockwise walkers have the Kaaba on their right. Boards hang at least 3.8 m above the floor. The material name `Illuminated direction board` selects the `sign` lamp type.
+- **Piazza** — `paving` cuts all bands into one non-overlapping sheet 7 mm above the slab, clipped to `openPavement`. Do not add another inlay across it. Rails, bollards and maps register circles in `poles`. Lantern pools are the shared `Light bounce` decals. The mist is one `Points` draw over the planters, drawn only by Day through `dials.mist`, and still under reduced motion.
+- **Upper gallery** — `balustrade` has a bevelled capstone and a pierced bronze screen in place of the glass. Its height and collider are unchanged. `kerbAccents` holds the two emissive lines (`Gallery ledge light`, lamp type `trace`) and the contact strip. Start any new `THREE.Shape` with `moveTo`, or the outline includes the origin.
+- **Bedrock** — The seeded sequence still places every boulder: `boulder` consumes the draws of the original mesh before it builds the finer one. Displacement adds ridged octaves, bedding terraces and fissures, and the vertex colours darken the hollows.
+
+### v4.0 checks
+
+- In headless Chromium with SwiftShader, all 14 view transforms matched v3.5. The only earlier batches that changed are the balustrade, the two outcrops, the piazza inlays and the piazza lanterns, which gained poles. There are 806 mesh records and 652 instanced batches, all with valid bounds and uploaded matrices. New batches have culling off.
+- All gate passages, the forecourt axis, the hall naves, the bridges, both sa’i lanes, the Hijr, tawaf and the Maqam ring were clear, and the door leaves and rails stop the visitor. In front of the two side doors of King Abdulaziz Gate the v3.0 bollards still stand on the straight line.
+- Six further preset changes left texture, geometry and program counts unchanged. One light casts shadows, auto-update is off and reselecting a mode does not refresh the map. All exports ran. The full complex grew from 146 to 171 MB, with only the known normal-attribute warning.
+- Views gain about 60–95 draw calls and 0.3–0.5 million triangles. Paired software frame times were within the noise of this machine in most views, and about 20% higher in the hall. **60 FPS on a laptop GPU remains unverified.**
 
 ## Blender export
 

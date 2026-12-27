@@ -5,6 +5,7 @@ import { finishInstances } from './instances.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { uplight, UPLIGHTS } from './fittings.js';
 import { buildExpansionHalls } from './halls.js';
+import { buildGateDetails } from './gates.js';
 import { PLAN } from './world.js';
 
 const { PI, sin, cos, abs, hypot } = Math;
@@ -1312,7 +1313,8 @@ export function buildMinarets(scene,world,riwaq,sunDirection) {
   const base=towerBase(m),tier=balcony(m),body=shaft(m),finial=crown(m);
   const uplights=new Assembly('Gates and minarets • '+UPLIGHTS);
   uplight(uplights);
-  const assemblies=[uplights,portal,lamp,wall,crest,base,tier,body,finial];
+  const assemblies=[uplights,portal,lamp,wall,crest,base,tier,body,finial,
+    ...buildGateDetails({Assembly,plan,m,architecture,colliders})];
   for(const gate of plan.gates) {
     for (const x of [-gateBay,0,gateBay]) {
       const center=gate.at(x,0);

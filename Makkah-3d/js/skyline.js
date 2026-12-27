@@ -3,6 +3,7 @@ import { dials } from './dials.js';
 import { groundStone } from './atmosphere.js';
 import { configure, surface, metal } from './textures.js';
 import { finishInstances } from './instances.js';
+import { buildForecourt, openPavement } from './piazza.js';
 import { uplightBezel, uplightFinishes, uplightLens, uplightWash, UPLIGHTS, WASH_OFFSET } from './fittings.js';
 
 const { PI, sin, cos, abs, floor, hypot, max, min } = Math;
@@ -347,7 +348,7 @@ class Kit {
       matrices.forEach((matrix,i)=>mesh.setMatrixAt(i,matrix));
       colors.forEach((color,i)=>mesh.setColorAt(i,color));
       finishInstances(mesh,this.name==='Abraj • granite entrance' ||
-        this.name.endsWith(UPLIGHTS) || this.name==='Dark marble paths and geometric inlays' || this.name==='Multi-lamp piazza poles');
+        this.name.endsWith(UPLIGHTS) || this.name==='Dark marble paths and geometric inlays' || this.name==='Multi-lamp piazza poles' || this.name.startsWith('Piazza '));
       group.add(mesh);
     }
     root.add(group);
@@ -1419,36 +1420,21 @@ function furnishPiazza(root,m,inlay,poles,gateLine) {
     }
   },true)});
   for(let i=-19;i<=19;i++) for(const z of [gateLine-1.2,gateLine-31]) inlay.box(studs,i*.6,.006,z,.594,.014,.6);
-  // Narrow expansion joints split the paving into 12 m fields.
-  for(let i=-3;i<=3;i++) if(i) inlay.box(m.bronze,i*12+(i>0?.35:-.35),.0055,gateLine-38,.022,.013,70);
   kit.emit(root);
 }
 
-function plaza(root,m,sun,gateRadius) {
+function plaza(root,m,sun,gateRadius,exterior) {
   const inlay=new Kit('Dark marble paths and geometric inlays');
   const lights=new Kit('Multi-lamp piazza poles');
   const poles=[];
-  // The level plaza begins at gate-relative distance 0. The top of each
-  // stone strip is just 9 mm above the shared Stage 4 walking plane.
+  // The level plaza begins at gate-relative distance 0. The banded stone
+  // paving itself is laid by js/piazza.js on the shared walking plane.
   const start=ABRAJ_RADIUS-gateRadius-4;
-  const end=PODIUM_FRONT+4;
-  const strip=(x,z,w,d,angle=0)=>inlay.box(m.plaza,x,.004,z,w,.01,d,angle);
+  const open=openPavement(root,exterior);
   for(const side of [-1,1]) {
-    for(const x of [8.6,9.1,24,25.2,48,48.6]) {
-      const stop=x<24?end+5:end+20;
-      strip(side*x,(start+stop)/2,x===24?.46:.16,start-stop);
-    }
-    for(let j=0;j<4;j++) {
-      const x=side*24.62, z=start-11-j*18;
-      for(const a of [0,PI/4]) {
-        for(const s of [-1,1]) {
-          strip(x+s*1.9*cos(a),z-s*1.9*sin(a),.188,3.96,a);
-          strip(x+s*1.9*sin(a),z+s*1.9*cos(a),3.96,.188,a);
-        }
-      }
-    }
-    for(const x of [15,40]) for(let i=0;i<3;i++) {
+    for(const x of [15,40,57]) for(let i=0;i<3;i++) {
       const z=start-13-i*26;
+      if(x===57 && !open(x*side,z,3)) continue;
       poles.push([x*side,z]);
       lights.origin(x*side,0,z);
       lights.drum(m.granite,0,0,0,.24,.72,.72,8);
@@ -1468,11 +1454,11 @@ function plaza(root,m,sun,gateRadius) {
       lights.drum(m.bronze,0,0,14.2,14.67,.48,.045,8);
     }
   }
-  for(const z of [123,137,153,169,185]) strip(0,z,96,.128);
   furnishPiazza(root,m,inlay,poles,start);
+  const mist=buildForecourt({root,Kit,m,open,poles,gateLine:start,exterior});
   inlay.emit(root);
   lights.emit(root).add(pavementShade(root,poles,sun));
-  return poles;
+  return {poles,mist};
 }
 
 // Continuous seeded terrain shared by the ridge mesh and the building pads.
@@ -1820,8 +1806,9 @@ export function buildSkyline(scene,exterior,sun=new THREE.Vector3(-.73,.94,-.96)
   function update() {
     hands();
     doors(performance.now()*.001);
+    mist();
   }
-  const poles=plaza(abraj,m,sun,south.center.length());
+  const {poles,mist}=plaza(abraj,m,sun,south.center.length(),exterior);
   const omar=jabalOmar(m,west,exterior.elevation,exterior.piazza);
   const valley=new THREE.Group();
   valley.name='Makkah • surrounding city';
