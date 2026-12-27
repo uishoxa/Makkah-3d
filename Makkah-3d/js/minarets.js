@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { groundStone } from './atmosphere.js';
-import { configure, surface, metal, walkedAvenue } from './textures.js';
+import { configure, surface, metal, relief, walkedAvenue } from './textures.js';
 import { finishInstances } from './instances.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { uplight, UPLIGHTS } from './fittings.js';
@@ -236,8 +236,8 @@ function materials(scene,riwaq) {
     ablaq:standard(0x878580,limestone),
     grey:standard(0x96b3d0,{...surface('granite'),envMap,envMapIntensity:.25}),
     black:standard(0x454448,{...surface('granite'),envMap,envMapIntensity:.23}),
-    carved:standard(0xfffcf1,{map:carving,bumpMap:carving,bumpScale:.32}),
-    jade:standard(0xf5ffff,{map:jade,bumpMap:jade,bumpScale:.13,envMap,envMapIntensity:.33,roughness:.21}),
+    carved:standard(0xfffcf1,{map:carving,...relief(carving,2.2)}),
+    jade:standard(0xf5ffff,{map:jade,...relief(jade,.9),envMap,envMapIntensity:.33,roughness:.21}),
     gold:standard(0xffc352,metal(.24,.96,1.24)),
     screen:standard(0xe7bd80,{map:arabesque('screen'),metalness:.58,envMap,alphaTest:.5,side:THREE.DoubleSide}),
     roundel:standard(0xffffff,{map:medallion(),alphaTest:.5,roughness:.31}),

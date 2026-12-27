@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { groundStone } from './atmosphere.js';
-import { configure, surface, metal, reflection, sobelNormals } from './textures.js';
+import { configure, surface, metal, reflection, relief, sobelNormals, wornCarpet } from './textures.js';
 import { directionBoard, BOARD, boardFinishes } from './wayfinding.js';
 import { finishInstances } from './instances.js';
 import { bounceFinishes, floorPool, ceilingHalo, wayfindingStand, signBoard, coolerStack, COOLERS, quranShelf, rahal, zamzamDispenser, uplight, woodFinishes, UPLIGHTS, SHELF, RAHAL, DISPENSER } from './fittings.js';
@@ -199,20 +199,20 @@ function reliefOf(bump) {
 }
 function finishes() {
   const marble = surface('marble');
-  const relief = carving('color'), bump = carving('bump'), screen = carving('screen');
+  const carved = carving('color'), bump = carving('bump'), plate = relief(bump, 2.6), screen = carving('screen');
   const standard = (color, options = {}) =>
     new THREE.MeshStandardMaterial({color,roughness:.64,...options});
-  const stone = color => standard(color, {...marble, bumpScale:.1});
-  const carved = color => standard(color, {map:relief,bumpMap:bump,bumpScale:.39});
+  const stone = color => standard(color, marble);
+  const ornament = color => standard(color, {map:carved,...plate});
   return {
     cream:stone(0xf4e6cd),
     marble:stone(0xfdfaf9), shade:standard(0xa79989,surface('limestone')), sandstone:standard(0xe4ab78,surface('limestone')),
-    relief:carved(0xfffcf6), ochre:carved(0xe1ac79),
+    relief:ornament(0xfffcf6), ochre:ornament(0xe1ac79),
     edge:standard(0xf4eee3), granite:standard(0x796f6a,{...surface('granite'),...reflection(.21)}), bronze:standard(0x896432,metal(.39,.84)),
     gold:standard(0xe4af54,metal(.26,.96)),
     steel:standard(0x9a9fa0,metal(.34)), dark:standard(0x494344),
     teal:standard(0x136056), lattice:standard(0xc8af8a,{map:screen,alphaTest:.44,side:THREE.DoubleSide}),
-    medallion:standard(0xffffff,{map:roundel(),bumpMap:roundel(true),bumpScale:.26,alphaTest:.5,roughness:.38}),
+    medallion:standard(0xffffff,{map:roundel(),...relief(roundel(true),1.7),alphaTest:.5,roughness:.38}),
     glass:new THREE.MeshPhysicalMaterial({color:0x79b2ae,roughness:.14,transparent:true,opacity:.44,
       depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,clearcoat:1}),
     lamp:new THREE.MeshBasicMaterial({color:0xffe2a1,toneMapped:false}),
@@ -904,10 +904,12 @@ function interiorFinishes() {
     }
   });
   return {
-    coffer:new THREE.MeshStandardMaterial({map:pattern,bumpMap:cofferMap(true),bumpScale:.33,
+    coffer:new THREE.MeshStandardMaterial({map:pattern,...relief(cofferMap(true),2.4),
       roughness:.78,emissiveMap:pattern,emissive:0xd9e4ff,emissiveIntensity:.195}),
     diffuser:new THREE.MeshStandardMaterial({map:grille,roughness:.69}),
-    carpet:new THREE.MeshStandardMaterial(surface('carpet',carpetMap())),
+    // Velvet lifts the pile at grazing angles, without any extra light.
+    carpet:wornCarpet(new THREE.MeshPhysicalMaterial({...surface('carpet',carpetMap()),
+      sheen:.30,sheenColor:0x2c5a44,sheenRoughness:.50})),
     fretwork:new THREE.MeshBasicMaterial({map:fretwork,toneMapped:false}),
     brass:new THREE.MeshStandardMaterial({color:0xe2ab57,...metal(.295,.91,1.04)}),
     chrome:new THREE.MeshStandardMaterial({color:0xc5c6c2,...metal(.24,.95)}),
@@ -1171,7 +1173,7 @@ function coolerFinishes(m) {
     ctx.fillStyle=ctx.createPattern(tile,'repeat');
     ctx.fillRect(0,0,n,n);
   });
-  m.ribs=new THREE.MeshStandardMaterial({color:0xeee0bd,map:ribs,bumpMap:ribs,bumpScale:.095,roughness:.47});
+  m.ribs=new THREE.MeshStandardMaterial({color:0xeee0bd,map:ribs,...relief(ribs,.7),roughness:.47});
   const identity=canvasTexture(256,ctx=>{
     ctx.strokeStyle=ctx.fillStyle='#493c29';
     ctx.lineWidth=4;

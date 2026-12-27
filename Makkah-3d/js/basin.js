@@ -170,10 +170,20 @@ export function buildBasin(terrain, root, rock) {
         float scree = smoothstep(.55, .92, rockSide.y) * smoothstep(4., 16., vRange.y) * (1. - smoothstep(48., 118., vRange.y));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.42,.335,.25) * (.72 + .6 * broadRock), .42 * scree);
         // Joints deepen, worn faces lift. The mean stays near the vertex tone.
-        diffuseColor.rgb *= clamp(.47 + 2.2 * (grain - .47) + 1.0 * (broadRock - .47), .09, 1.0);`)
+        // Fractured joints hold dust and go fully matte, worn faces keep a
+        // little sheen from the quartz in them.
+        float fracture = clamp(.5 - 2.6 * (grain - .47) - .9 * (broadRock - .47), 0., 1.);
+        diffuseColor.rgb *= clamp(.47 + 2.1 * (grain - .47) + 1.1 * (broadRock - .47), .08, 1.0);`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(.68, .95, max(fracture, scree));')
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         vec3 rockFace = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
-        normal = normalize(mix(normal, rockFace, .55));`)
+        normal = normalize(mix(normal, rockFace, .55));
+        // Relief from the same grain, as slopes across the screen. It fades
+        // before the grain gets finer than a pixel and would shimmer.
+        vec3 rockX = dFdx(-vViewPosition), rockY = dFdy(-vViewPosition), rx = cross(rockY, normal), ry = cross(normal, rockX);
+        float rockDet = dot(rockX, rx);
+        vec3 slope = sign(rockDet) * 1.9 * (1. - smoothstep(.10, .45, length(fwidth(vViewPosition)))) * (dFdx(grain) * rx + dFdy(grain) * ry);
+        normal = normalize(abs(rockDet) * normal - slope);`)
       .replace('#include <fog_fragment>', `
         // Air between the visitor and each range. It thickens in the wadis,
         // and the last ridge dissolves into the actual sky behind it well

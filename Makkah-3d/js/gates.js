@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { configure, metal, sobelNormals } from './textures.js';
+import { configure, metal, relief, sobelNormals } from './textures.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bounceFinishes, uplight, uplightFinishes, uplightWash, UPLIGHTS } from './fittings.js';
 import { boardFace, boardFinishes, BOARD, directionBoard, exitRow, inscribe, MATAF_ROW, sheet } from './wayfinding.js';
@@ -106,9 +106,8 @@ function doorFinish() {
     }
   }
   const map=configure(new THREE.CanvasTexture(sheet(W,H,ctx=>draw(ctx,false))));
-  const relief=pixels(sheet(W,H,ctx=>draw(ctx,true)));
-  const normalMap=raster(sobelNormals(relief,W,H,2.2),W,H);
-  return new THREE.MeshStandardMaterial({name:'Panelled bronze gate door',color:0xffe6c4,map,normalMap,...metal(.36,.84)});
+  const plate=relief(new THREE.CanvasTexture(sheet(W,H,ctx=>draw(ctx,true))),2.4,{cast:true});
+  return new THREE.MeshStandardMaterial({name:'Panelled bronze gate door',color:0xffe6c4,map,...metal(.38,.84),...plate});
 }
 
 function doorLeaf(Assembly,m,door,dark) {

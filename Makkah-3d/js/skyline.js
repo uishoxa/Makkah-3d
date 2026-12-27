@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { dials } from './dials.js';
 import { groundStone } from './atmosphere.js';
-import { configure, surface, metal } from './textures.js';
+import { configure, surface, metal, relief as plateRelief } from './textures.js';
 import { finishInstances } from './instances.js';
 import { basinRelief, buildBasin, FOOT } from './basin.js';
 import { buildForecourt, openPavement } from './piazza.js';
@@ -359,6 +359,7 @@ function abrajFinishes(base) {
       `);
     };
     mat.customProgramCacheKey=()=> 'abraj-'+kind;
+    mat.userData.siteUv=true;
     return mat;
   }
   const plaque=paint(2048,256,ctx=>{
@@ -438,7 +439,7 @@ function abrajFinishes(base) {
     transom:glazing(0x245863),
     lobbyGlass:material(0x297968,{...reflective,transparent:true,depthWrite:false,opacity:.45,side:THREE.DoubleSide,forceSinglePass:true}),
     plaque:material(0xffffff,{map:plaque,emissiveMap:plaque,emissive:0xffdfac,emissiveIntensity:.33}),
-    relief:material(0xffffff,{map:relief,bumpMap:relief,bumpScale:.19,envMap,metalness:.4,roughness:.38}),
+    relief:material(0xffffff,{map:relief,...plateRelief(relief,1.3,{cast:true}),envMap,metalness:.4,roughness:.42}),
     mullion:material(0xb0b5a8,metal(.32,.82))
   };
 }

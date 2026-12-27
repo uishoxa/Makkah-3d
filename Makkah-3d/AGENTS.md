@@ -29,7 +29,7 @@
 
 ## Phase 2, Step 1 — Procedural PBR surfaces
 
-Implemented for Three.js r187. The measurements below describe the Step 1 baseline. Step 2 replaces its static lighting probe at runtime.
+Implemented for Three.js r187. The measurements, resolutions and anisotropy below describe the Step 1 baseline. The v6.2 section replaces them. Step 2 replaces its static lighting probe at runtime.
 
 - `js/main.js` calls `initTextures(renderer)` before scene construction. `js/textures.js` owns the seeded periodic fields, shared finish cache, texture configuration and wrapped Sobel conversion. `surface(kind)` returns material options. Artwork-driven sets are cached by input texture. Change UV scale with a cloned texture, never by changing a shared repeat. The slab variant shares the paving image sources.
 - Use `configure` for sRGB albedo and pass false for linear data. Generated maps use trilinear mipmaps, linear magnification and up to 8× anisotropy. `sobelNormals` takes height samples in canvas row order and reverses the row gradient when flipY is disabled. Keep the normal and color transforms matched.
@@ -354,6 +354,30 @@ The optimized version uses smaller relief maps, shared slab images and single OR
 - Six further preset changes left 155 textures, 759 geometries and 200 programs. One light casts shadows, auto-update is off and the far plane is 2500 m.
 - The precinct rose from 639,000 to 860,000 triangles. In 6 alternating frame pairs at Night the Mataf took 4% longer (median 1950 and 2014 ms). **60 FPS on a laptop GPU remains unverified.**
 - The Kaaba GLB grew from 113 to 142 MB and the full complex from 249 to 278 MB. The per-vertex polish does not show in Blender.
+
+## v6.2 — PBR texture overhaul
+
+**Completed.** Only textures, material definitions and their shader hooks changed. Geometry, layout, collisions, teleports, artwork, presets and the single cached shadow map are unchanged.
+
+- **Sampling** — `initTextures` uses the renderer's full anisotropy, 16× here. Two lookups stay at 1× because they are never seen at an angle: the roof plan mask and Three.js's own BRDF table. Colour maps are sRGB and data maps linear. The `Uplight wash` ramps are additive intensity and stay linear.
+- **Resolution** — Paving 2048² with 1024² relief and ORM. Marble, limestone, granite, outcrop, carpet, thassos and hammered silver 1024² throughout. The silk relief is 2048² with a 1024² ORM. The embroidery artwork keeps its sizes.
+- **Relief** — `relief(source, strength, {cast})` in `js/textures.js` turns any drawn plate into a Sobel normal map plus an ORM map with cavity shade, dusty hollows and rubbed high ground. It replaced every `bumpMap`. Use it for new carved or cast ornament, not `bumpMap`. The maps are named `Carving • …` and `Cast metal • …`.
+- **Stone recipes** — `stone(kind)` adds hairline veins and crystal grain to marble, chisel strokes and pits to limestone, and biotite flecks to granite. Outcrops have straight fractures from `joints`, dipping beds, and roughness from about .66 on worn faces to .97 in dust. Marble faces run from .14 to .28 and marble joints are .78 to .80.
+- **Block shuffle** — Marble, limestone and granite repeat two blocks across and four up. `blockwork` deals them out again per block and per bay, with about ±4% in tone and a warm or cool shift. The joints still meet because each shift is a whole block. `unmixed` drops the shift where a derivative quad straddles two blocks, so ordinary sampling shows no seams. Do not go back to `textureGrad` there: it cost 24% of the frame in the hall. The Mataf and Mas’a paving use the same function. `block` in `js/masa.js` reads the same `stoneUv`. Set `userData.siteUv` on a material whose UVs come from the site position, or its blocks would break at every instance.
+- **Micro layers** — `micro(kind)` holds three small shared tiles: `stone` (pores, scratches, scuffs, dried water rings), `metal` (drawn grain, patina, smears) and `braid` (plied thread). `varyLargeSurfaces` lays the stone tile turned and at 0.6 m or so over its two macro scales. Both fine layers fade to their mean before they are smaller than a pixel. Keep derivatives and implicit samples outside the branches.
+- **Metals** — `finishFittings(scene)` in `js/main.js` finds every opaque material whose roughness map is `Drawn metal` or `Cast metal`. It projects the grain in the part's own metres, darkens undersides, and brightens the last 4 mm of flat faces and rims. Brass ages most, gold plate less and steel hardly at all.
+- **Cloth** — The damask stands higher over a matte twill, with roughness about .56 on the motif and .95 on the ground. Embroidery uses metalness .965, roughness .22 to .40 and the braid tile. The carpet is a `MeshPhysicalMaterial` with a light sheen, leaning tufts, and flattened knee and foot marks from `wornCarpet`.
+- **Mountains** — The ridges vary in roughness from .68 to .95, and their grain gives relief only to a camera within a few hundred metres. Further away it would shimmer.
+- **Drone view** — The brief names a drone mode (`O`). It still does not exist here. The aerial check used a fixed camera.
+
+### v6.2 checks
+
+- In headless Chromium with SwiftShader, all 14 view transforms matched v6.1. The gate passages, forecourt, hall routes, both sa’i lanes, the Hijr, tawaf and the Maqam ring gave the same results as before. Every stop from `4` to `9` rendered by Day and Night, and thirteen close and wide views in all three modes, without console or shader errors.
+- An audit of every material slot found 173 images at full anisotropy, apart from the two lookups named above, and no data map marked as sRGB. The busiest shader binds 11 textures of the 16 that WebGL 2 guarantees.
+- Six further preset changes left 183 textures, 759 geometries and 218 programs. There are still 812 instanced batches. One light casts shadows, auto-update is off and the far plane is 2500 m.
+- Estimated memory for unique images with mipmaps rose from 782 to 916 MiB. Render targets are not counted, and real GPU memory was not measured. Scene setup takes about 3 s longer here (roughly 10 to 13 s), and the first frame in software about 20 to 28 s.
+- In alternating frame pairs at Night the hall took 6% longer (median 1621 and 1707 ms), the Mas’a 4% (1909 and 2035 ms), and the Mataf showed no measurable change in the pair ratio (0.99). **60 FPS on a laptop GPU remains unverified.**
+- All exports ran. The Kaaba GLB grew from 142 to 164 MB, the Riwaq from 20 to 32 MB, the Abraj from 3 to 11 MB and the full complex from 278 to 315 MB. Block shuffle and the micro layers are shader effects and do not show in Blender.
 
 ## Blender export
 

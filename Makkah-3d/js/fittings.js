@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { configure, metal } from './textures.js';
+import { configure, metal, relief } from './textures.js';
 import { finishInstances } from './instances.js';
 
 // Small furnishings shared by the galleries, prayer halls, gates and podium.
@@ -56,7 +56,7 @@ export function woodFinishes() {
   map.name='Carved walnut';
   return {
     wood:new THREE.MeshStandardMaterial({vertexColors:true,roughness:.56}),
-    carvedWood:new THREE.MeshStandardMaterial({map,bumpMap:map,bumpScale:.6,roughness:.6})
+    carvedWood:new THREE.MeshStandardMaterial({map,...relief(map,2.6),roughness:.66})
   };
 }
 

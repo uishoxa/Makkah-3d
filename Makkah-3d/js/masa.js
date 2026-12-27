@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { dials } from './dials.js';
 import { groundStone } from './atmosphere.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { configure, metal, surface as finishSet } from './textures.js';
+import { configure, metal, relief, unmixed, surface as finishSet } from './textures.js';
 import { finishInstances } from './instances.js';
 import { bounceFinishes } from './fittings.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -169,17 +169,20 @@ function finishes(scene,riwaq) {
       .replace('#include <map_fragment>',`
         bool isTrim=max(vColor.r,max(vColor.g,vColor.b))<.045;
         vec2 dxUv=dFdx(vMapUv),dyUv=dFdy(vMapUv);
+        // Shared with the other jointed stone, see varyLargeSurfaces.
+        vec2 pick=blockHash(vMapUv,vBay), stoneUv=vMapUv+blockShift(pick);
+        diffuseColor.rgb*=blockTone(pick);
         vec3 tileNormal;
         vec3 finish;
         if(isTrim){
-          diffuseColor.rgb*=textureGrad(trimBase,vMapUv,dxUv,dyUv).rgb*2.25;
-          tileNormal=textureGrad(trimNormal,vMapUv,dxUv,dyUv).xyz;
-          finish=textureGrad(trimORM,vMapUv,dxUv,dyUv).rgb;
+          diffuseColor.rgb*=textureGrad(trimBase,stoneUv,dxUv,dyUv).rgb*2.25;
+          tileNormal=textureGrad(trimNormal,stoneUv,dxUv,dyUv).xyz;
+          finish=textureGrad(trimORM,stoneUv,dxUv,dyUv).rgb;
           totalEmissiveRadiance*=.26;
         }else{
-          diffuseColor.rgb*=textureGrad(map,vMapUv,dxUv,dyUv).rgb;
-          tileNormal=textureGrad(normalMap,vMapUv,dxUv,dyUv).xyz;
-          finish=textureGrad(roughnessMap,vMapUv,dxUv,dyUv).rgb;
+          diffuseColor.rgb*=textureGrad(map,stoneUv,dxUv,dyUv).rgb;
+          tileNormal=textureGrad(normalMap,stoneUv,dxUv,dyUv).xyz;
+          finish=textureGrad(roughnessMap,stoneUv,dxUv,dyUv).rgb;
         }`)
       .replace('#include <normal_fragment_maps>','normal=normalize(tbn*(tileNormal*2.-1.));')
       .replace('#include <roughnessmap_fragment>','float roughnessFactor=finish.g;')
@@ -206,10 +209,10 @@ function finishes(scene,riwaq) {
     ventTrim:solid({...inlayOffset,...metal(.3,.9,1)}),
     floorBounce:bounce.floor,ceilingBounce:bounce.ceiling,wallBounce:bounce.wall,
     block, metal:solid(metal(.25,.93,1.06)),
-    coffer:solid({map:pattern,bumpMap:pattern,bumpScale:.19,emissiveMap:pattern,emissive:0x95836e}),
-    pane:lit({map:mesh}), fret:solid({map:diamonds,bumpMap:diamonds,bumpScale:.12}),
+    coffer:solid({map:pattern,...relief(pattern,1.5),emissiveMap:pattern,emissive:0x95836e}),
+    pane:lit({map:mesh}), fret:solid({map:diamonds,...relief(diamonds,1.0)}),
     band:solid({map:inscription(),side:THREE.BackSide,emissive:0x412604}),
-    dial:lit({map:clockFace()}), relief:solid({map:trim,bumpMap:trim,bumpScale:.32}),
+    dial:lit({map:clockFace()}), relief:solid({map:trim,...relief(trim,1.9)}),
     light:lit({}), tube:solid({emissive:0x00ff58,emissiveIntensity:2,toneMapped:false}),
     glow:lit({map:halo,transparent:true,opacity:.46,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,forceSinglePass:true}),
     glass:solid({color:0xc2ecf6,envMap,roughness:.12,metalness:0,transparent:true,opacity:.13,
@@ -309,6 +312,7 @@ function paving(world,m) {
       uniform int lightMode;
       uniform mat4 modelMatrix;
       uniform sampler2D rockMap, screenMap, finishMap, polishMap;
+      ${unmixed}
       uniform sampler2D mirrorMap;
       uniform float mirrorLevel;
       varying vec4 mirrorUv;
@@ -326,8 +330,11 @@ function paving(world,m) {
         float aisle=step(-103.5,p.x)*step(p.x,238.5);
         vec2 cell=floor(p/vec2(1.5,1.1));
         float variation=fract(sin(dot(cell,vec2(17.2,75.83)))*275.12);
-        vec2 uv=mat2(.8,.6,-.6,.8)*p*.134;
-        vec3 plate=texture2D(rockMap,uv).rgb;
+        float other=fract(sin(dot(cell,vec2(61.7,23.19)))*419.27);
+        // Every slab takes its veins from another part of the quarry.
+        vec2 laid=mat2(.8,.6,-.6,.8)*p*.134, uv=laid+vec2(variation,other)*unmixed(variation);
+        vec3 plate=texture2D(rockMap,uv).rgb*(1.+(other-.5)*vec3(.055,.004,-.065));
+        float scuff=texture2D(finishMap,laid.yx*7.3).g-.19;
         // Differentiate continuous metres, before mod() introduces tile seams.
         vec2 span=fwidth(p);
         float radial=fwidth(rim);
@@ -352,11 +359,11 @@ function paving(world,m) {
         vec3 ray=(point-eye)/max(.16,eye.y-point.y);
         // Reuse the filtered joint mask in the finish and the analytic
         // reflection lobe. The polish normal follows the rotated slab UVs.
-        float rough=mix(texture2D(finishMap,uv).g,.68,max(joint,.85*inlay));
+        float rough=mix(texture2D(finishMap,uv).g+.030*(variation-.5)+.5*scuff,.78,max(joint,.85*inlay));
         vec2 offset=mod(p+vec2(.75,.55),vec2(1.5,1.1))-vec2(.75,.55);
         vec2 lip=smoothstep(.002,.006,abs(offset))*(1.-smoothstep(.006,.014,abs(offset)));
         vec2 tilt=mat2(.8,-.6,.6,.8)*(texture2D(polishMap,uv).rg*2.-1.);
-        tilt-=.075*sign(offset)*lip*(1.-smoothstep(.005,.026,span));
+        tilt-=.12*sign(offset)*lip*(1.-smoothstep(.005,.026,span));
         stone*=1.+dot(tilt,vec2(-.33,.48));
         ray.xz+=2.*tilt;
         float blur=clamp(.12*length(ray.xz)+1.6*(rough-.155),.08,1.);

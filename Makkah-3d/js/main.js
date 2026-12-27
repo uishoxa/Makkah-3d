@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { initTextures, shareFinishSamples, varyLargeSurfaces } from './textures.js';
+import { initTextures, shareFinishSamples, varyLargeSurfaces, finishFittings } from './textures.js';
 import { buildWorld } from './world.js';
 import { buildKaaba } from './kaaba.js';
 import { buildRiwaq } from './riwaq.js';
@@ -99,6 +99,7 @@ varyLargeSurfaces(scene, [
   [skyline.abraj, [street], .36, true],
   [scene, [street], .34, true]
 ]);
+finishFittings(scene);
 // Last, once names and materials have done their work.
 export const modules = shareModules(scene, ['Hijr • brass lantern', 'Stonework and attachments'], world.walkableFloors);
 

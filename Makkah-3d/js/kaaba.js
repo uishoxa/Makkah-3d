@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { surface, metal as brushedMetal, setCourtyardProbe } from './textures.js';
+import { surface, micro, metal as brushedMetal, setCourtyardProbe } from './textures.js';
 import { finishInstances } from './instances.js';
 import { stanchions, STANCHION_HEIGHT } from './fittings.js';
 import { weaveMap, hizamMap, plaqueMap, curtainMap, doorFinish, medallion,
@@ -140,12 +140,20 @@ function materials() {
     mat.normalScale.setScalar(1.35);
     // Suppress filtered metal coverage on the black backing, even when a
     // distant mip contains both yarn and thread. Keep the existing mask UVs.
+    const {width, height} = map.image, cords = {value:new THREE.Vector2(width/28, height/28)};
     mat.onBeforeCompile = shader => {
-      shader.fragmentShader = shader.fragmentShader
+      Object.assign(shader.uniforms, {threadMap:{value:micro('braid')}, threadScale:cords});
+      shader.fragmentShader = 'uniform sampler2D threadMap; uniform vec2 threadScale;\n' + shader.fragmentShader
+        .replace('#include <emissivemap_fragment>', `
+          normal = normalize(normal + tbn * vec3(cord.rg * 2. - 1., 0.) * .42 * metalnessFactor);
+          #include <emissivemap_fragment>`)
         .replace('#include <metalnessmap_fragment>', `
           #include <metalnessmap_fragment>
           metalnessFactor *= smoothstep(.006, .065, diffuseColor.r);
-          diffuseColor.rgb *= 1. + .36 * metalnessFactor;
+          // Plied metal cord: bright crowns, brown silk showing in the furrows.
+          vec4 cord = texture2D(threadMap, vMapUv * threadScale);
+          roughnessFactor = mix(roughnessFactor, clamp(roughnessFactor + .16 * (.5 - cord.b), .22, .40), metalnessFactor);
+          diffuseColor.rgb *= 1. + metalnessFactor * (.36 + .55 * (cord.b - .55));
         `);
     };
     return mat;

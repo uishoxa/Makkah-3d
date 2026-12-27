@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { configure, surface, metal, footfall } from './textures.js';
+import { configure, surface, metal, relief, footfall } from './textures.js';
 import { stonePattern } from './world.js';
 import { skylightAir } from './life.js';
 import { finishInstances } from './instances.js';
@@ -333,10 +333,10 @@ function hallMaterials(base,riwaq) {
     granite:standard(0x777c82,{...surface('granite'),envMap,envMapIntensity:.23}),
     verde:standard(0x407461,{...surface('granite'),envMap,envMapIntensity:.19}),
     band:standard(0x766249), plaster:standard(0xeddfc7),
-    relief:standard(0xfffbf0,{map:scroll,bumpMap:scroll,bumpScale:.41}),
-    frieze:standard(0xffffff,{map:words,bumpMap:words,bumpScale:.18,emissiveMap:words,
+    relief:standard(0xfffbf0,{map:scroll,...relief(scroll,2.4)}),
+    frieze:standard(0xffffff,{map:words,...relief(words,1.3),emissiveMap:words,
       emissive:0xffd687,emissiveIntensity:.24}),
-    ceiling:standard(0xffffff,{map:plate,bumpMap:ceilingPlate(true),bumpScale:.58,emissiveMap:plate,
+    ceiling:standard(0xffffff,{map:plate,...relief(ceilingPlate(true),3.2),emissiveMap:plate,
       emissive:0xffe5cb,emissiveIntensity:.28}),
     brass:standard(0xd49847,metal(.27,.91,1.04)),
     bronze:standard(0x825024,metal(.39,.85,.77)),

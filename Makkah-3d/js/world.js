@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { surface } from './textures.js';
+import { surface, unmixed } from './textures.js';
 import { finishInstances } from './instances.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 
@@ -90,6 +90,7 @@ function makeTerrain() {
 // UVs are measured in metres. A derivative-filtered secondary grid keeps the
 // dark inlays sharp at eye level without producing moiré from the plan camera.
 export const stonePattern = /* glsl */`
+${unmixed}
   float tileHash(vec2 p) {
     vec3 h = fract(vec3(p.xyx) * vec3(.1031,.1030,.0973));
     h += dot(h, h.yzx + 33.33);
@@ -126,21 +127,21 @@ function stone(paving, reflection) {
       .replace('#include <map_fragment>', `
         vec2 metres = vMapUv * 8. + vec2(1.6, .23);
         vec2 cell = floor(metres / vec2(.8, .95));
-        float variation = tileHash(cell);
+        float variation = tileHash(cell), warmth = tileHash(cell + 113.) - .5;
         vec2 shift = vec2(variation, tileHash(cell.yx + 41.));
-        vec2 tileUv = vMapUv + shift;
-        vec2 du = dFdx(vMapUv), dv = dFdy(vMapUv);
-        vec3 plate = textureGrad(map, tileUv, du, dv).rgb;
+        vec2 tileUv = vMapUv + shift * unmixed(variation);
+        vec3 plate = texture2D(map, tileUv).rgb;
         float grout = joint(metres, vec2(.8, .95), .005);
         float inlay = joint(metres, vec2(3.2, 1.9), .016);
         float seam = max(.79 * grout, .92 * inlay);
-        diffuseColor.rgb *= plate * (.92 + .10 * variation) * (1. - seam);
+        // Each slab was cut from its own block: up to 5% in tone and 3% in warmth.
+        diffuseColor.rgb *= plate * (.92 + .10 * variation) * (1. + warmth * vec3(.055, .004, -.065)) * (1. - seam);
       `)
       .replace('#include <roughnessmap_fragment>', `
-        float faceRoughness = textureGrad(roughnessMap, tileUv, du, dv).g;
-        float roughnessFactor = mix(faceRoughness + .011 * (variation-.5), .68, grout);
+        float faceRoughness = texture2D(roughnessMap, tileUv).g;
+        float roughnessFactor = mix(faceRoughness + .030 * (variation-.5), .80, grout);
         // Grout and expansion joints are both dry and matte.
-        roughnessFactor = mix(roughnessFactor, .68, inlay);
+        roughnessFactor = mix(roughnessFactor, .74, inlay);
         ${reflection ? `
         // Tawaf polishes the inner circuit in soft concentric lanes. The
         // corners outside the main flow keep a slightly drier finish.
@@ -151,12 +152,12 @@ function stone(paving, reflection) {
         roughnessFactor = clamp(roughnessFactor, .06, 1.);` : ''}
       `)
       .replace('#include <normal_fragment_maps>', `
-        vec3 polishN = textureGrad(normalMap, tileUv, du, dv).xyz * 2. - 1.;
+        vec3 polishN = texture2D(normalMap, tileUv).xyz * 2. - 1.;
         vec2 offset = mod(metres + vec2(.4,.475),vec2(.8,.95)) - vec2(.4,.475);
         // Normals point inward at either lip of a recessed joint. Fade when
         // the pixel spans the bevel, before the sign change can shimmer.
         vec2 lip = smoothstep(.002,.006,abs(offset))*(1.-smoothstep(.006,.014,abs(offset)));
-        polishN.xy -= .13 * sign(offset) * lip * (1.-smoothstep(.005,.026,fwidth(metres))) * (1.-inlay);
+        polishN.xy -= .21 * sign(offset) * lip * (1.-smoothstep(.005,.026,fwidth(metres))) * (1.-inlay);
         normal = normalize(tbn * polishN);
       `);
     if (reflection) {
