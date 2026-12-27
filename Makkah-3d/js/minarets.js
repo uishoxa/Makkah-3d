@@ -175,6 +175,33 @@ function medallion() {
   });
 }
 
+// A dim room behind the upper screens: warm at the sill, dark at the head and
+// jambs, so the lattice reads against depth instead of a black sheet.
+function screenedRoom() {
+  return texture(256,(ctx,n)=>{
+    ctx.fillStyle='#8d8071';ctx.fillRect(0,0,n,n);
+    const fall=ctx.createLinearGradient(0,0,0,n);
+    fall.addColorStop(0,'rgba(16,13,11,.93)');fall.addColorStop(.45,'rgba(20,16,13,.62)');fall.addColorStop(1,'rgba(24,18,13,.10)');
+    ctx.fillStyle=fall;ctx.fillRect(0,0,n,n);
+    const jamb=ctx.createLinearGradient(0,0,n,0);
+    jamb.addColorStop(0,'rgba(12,8,5,.85)');jamb.addColorStop(.24,'rgba(12,8,5,0)');
+    jamb.addColorStop(.88,'rgba(12,8,5,0)');jamb.addColorStop(1,'rgba(12,8,5,.45)');
+    ctx.fillStyle=jamb;ctx.fillRect(0,0,n,n);
+  });
+}
+
+// Darkest at v = 1. Used for the dirt and shade held in the tower creases.
+function creaseMap() {
+  const map=texture(64,(ctx,n)=>{
+    ctx.clearRect(0,0,n,n);
+    const fall=ctx.createLinearGradient(0,0,0,n);
+    for(const [t,a] of [[0,.66],[.25,.36],[.6,.11],[1,0]]) fall.addColorStop(t,`rgba(22,18,15,${a})`);
+    ctx.fillStyle=fall;ctx.fillRect(0,0,n,n);
+  });
+  map.wrapT=THREE.ClampToEdgeWrapping;
+  return map;
+}
+
 function materials(scene,riwaq) {
   const marble=surface('marble'), limestone=surface('limestone');
   let envMap;
@@ -213,6 +240,10 @@ function materials(scene,riwaq) {
     gold:standard(0xffc352,metal(.24,.96,1.24)),
     screen:standard(0xe7bd80,{map:arabesque('screen'),metalness:.58,envMap,alphaTest:.5,side:THREE.DoubleSide}),
     roundel:standard(0xffffff,{map:medallion(),alphaTest:.5,roughness:.31}),
+    room:standard(0xffffff,{map:screenedRoom(),roughness:.92,emissive:0x100b06}),
+    bronzeScreen:standard(0xb89a76,{map:arabesque('screen'),...metal(.46,.62,.8),alphaTest:.32,side:THREE.DoubleSide}),
+    crease:new THREE.MeshBasicMaterial({name:'Tower crease shade',map:creaseMap(),transparent:true,depthWrite:false,
+      polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),
     glass:standard(0x101b23,{envMap,envMapIntensity:.22,roughness:.2}),
     eave:standard(0x155545,{roughness:.27,envMap,envMapIntensity:.42}),
     glow:new THREE.MeshBasicMaterial({color:0xffe3a6,toneMapped:false}),
@@ -344,6 +375,19 @@ function lancet(mat,x,bottom,spring,r,rise,z,part,period=0,yaw=0) {
   part.add(mat,geo,x,0,z,yaw);
 }
 
+// A lit recess, a bronze lattice standing in front of it and a moulded stone
+// reveal that closes the gap between the two along the jambs and the head.
+function screenedLancet(part,m,x,bottom,spring,r,rise,z,depth=.15) {
+  lancet(m.room,x,bottom,spring,r,rise,z,part);
+  lancet(m.bronzeScreen,x,bottom,spring,r,rise,z+depth*.72,part,4.4);
+  const w=.09,point=(t,o)=>{const p=archPoint(t,r+o,spring,rise+o);return [p[0]+x,p[1]];};
+  for(let i=0;i<10;i++) {
+    const a=i/5-1,b=(i+1)/5-1;
+    part.add(m.trim,stoneBlock([point(a,0),point(b,0),point(b,w),point(a,w)],z-.03,z+depth));
+  }
+  for(const s of [-1,1]) part.box(m.trim,w,spring-bottom,depth+.03,x+s*(r+w/2),(spring+bottom)/2,z+depth/2-.015);
+}
+
 function upperWindows(part,m,y,z) {
   part.box(m.shade,7.32,6.76,.36,0,y+3.38,z);
   part.box(m.stone,6.88,6.28,.37,0,y+3.38,z+.08);
@@ -351,8 +395,8 @@ function upperWindows(part,m,y,z) {
     const r=i===0 ? 1.02 : .54;
     const spring=y+(i===0?4.42:3.68);
     const x=i*2.12;
-    lancet(m.black,x,y+.5,spring,r+.17,1.43,z+.29,part,4);
-    lancet(m.glass,x,y+.51,spring-.04,r,1.29,z+.31,part);
+    lancet(m.trim,x,y+.5,spring,r+.17,1.43,z+.29,part,4);
+    screenedLancet(part,m,x,y+.51,spring-.04,r,1.29,z+.31,.20);
     for(const side of [-1,1]) {
       part.box(m.trim,.11,spring-y-.28,.29,x+side*(r+.12),(spring+y+.28)/2,z+.34);
       part.box(m.trim,.25,.23,.35,x+side*(r+.12),spring,z+.35);
@@ -484,7 +528,7 @@ function facadeBay(m) {
   for(const y of [1.21,11.68,12.57,19.04,20.12]) bay.box(m.trim,10,.22,3.33,0,y,0);
   for(const x of [-1.75,0,1.75]) {
     lancet(m.trim,x,13.42,16.69,.826,1.33,1.19,bay);
-    lancet(m.glass,x,13.6,16.59,.661,1.17,1.25,bay);
+    screenedLancet(bay,m,x,13.6,16.59,.661,1.17,1.21,.16);
   }
   bay.box(m.stone,6.6,.28,.64,0,13.34,1.29);
   bay.box(m.carved,10,.71,.44,0,19.58,1.23,0,3);
@@ -516,6 +560,24 @@ function towerBase(m) {
   base.box(m.stone,12.26,.72,14.49,0,35.81,0);
   base.drum(m.grey,5.63,5.51,36.1,39.74);
   base.drum(m.trim,5.65,5.65,39.59,39.97);
+  // A stepped collar where the shaft drum leaves the square plinth.
+  base.drum(m.trim,6.02,5.90,37.30,37.58);
+  base.drum(m.carved,5.82,5.82,37.58,38.20);
+  base.drum(m.gold,5.90,5.90,38.20,38.28);
+  base.drum(m.trim,5.86,6.12,38.28,38.56);
+  base.drum(m.trim,6.12,5.72,38.56,38.78);
+  // Shade held under the cornices and above the parapet of the wings.
+  const crease=(h,span,up)=>{
+    for(const s of [-1,1]) {
+      base.add(m.crease,new THREE.PlaneGeometry(11.43,span).rotateZ(up?PI:0),0,h,s*6.835,s<0?PI:0);
+      base.add(m.crease,new THREE.PlaneGeometry(13.62,span).rotateZ(up?PI:0),s*5.74,h,0,s*PI/2);
+    }
+  };
+  crease(34.76-.45,.9,false);crease(30.37-.35,.7,false);
+  crease(20.53+.55,1.1,true);crease(19.64-.45,.9,false);
+  const pool=new THREE.RingGeometry(5.45,6.9,8,1,PI/8).rotateX(-PI/2),uv=pool.attributes.uv,at=pool.attributes.position;
+  for(let i=0;i<uv.count;i++) uv.setXY(i,i/9,hypot(at.getX(i),at.getZ(i))<6?1:0);
+  base.add(m.crease,pool,0,36.19,0);
   return base;
 }
 

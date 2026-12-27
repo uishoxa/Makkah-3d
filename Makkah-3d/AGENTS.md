@@ -198,6 +198,24 @@ The optimized version uses smaller relief maps, shared slab images and single OR
 - Six further preset changes left texture, geometry and program counts unchanged. One light casts shadows, auto-update is off and reselecting a mode does not refresh the map. All exports ran. The full complex grew from 146 to 171 MB, with only the known normal-attribute warning.
 - Views gain about 60–95 draw calls and 0.3–0.5 million triangles. Paired software frame times were within the noise of this machine in most views, and about 20% higher in the hall. **60 FPS on a laptop GPU remains unverified.**
 
+## v4.5 — Visual polish pass
+
+**Completed.** Layouts, teleports, walkable floors, colliders and the single cached shadow map are unchanged. `js/life.js` still does not exist here, and the Safa dome had no sunbeam or dust before this pass, so both are new in `js/masa.js`.
+
+- **Street lanterns** — `hexLantern` in `js/skyline.js` builds a tapered six-sided cage with ribs, a stepped cap and amber panes. The material name `Amber lantern glass` selects the `amber` lamp type, whose glow follows the painted pane instead of a flat colour.
+- **Upper windows** — `screenedLancet` in `js/minarets.js` stands a bronze lattice in front of a painted dim room, with a moulded reveal between them. It serves the gates and the wings.
+- **Minaret bases** — A stepped collar rings the drum above the merlons. `Tower crease shade` decals darken the lines under the cornices and above the wing parapets.
+- **Upper gallery** — The arch soffits, the gallery side of the piers and the balcony capstone use veined cream marble (`cream` in `js/riwaq.js`) with thin gold trim.
+- **Hijr** — The analytic contact mask adds a tight line along the outer curve only.
+- **Bedrock** — `solidNoise` colours the boulders in shared site coordinates, so the tone runs on between them. Much of the old brown and grey split came from the guard glass tinting the lower half. `guardGlass` is now nearly clear face-on, with a teal Fresnel edge. The guard uses its own `steel` finish at metalness 0.9 and roughness 0.22.
+- **Sunbeam** — `sunShaft` adds one cone and one `Points` draw under the Safa oculus, driven by `shaft` in `PRESETS` (Day 0.62, Sunset 0.80, Night 0). Its blending keeps the bloom weight in the target alpha. The dust is still under reduced motion.
+
+### v4.5 checks
+
+- In headless Chromium with SwiftShader, all 14 view transforms matched v4.0. There are 822 mesh records and 667 instanced batches, all with valid bounds. The gate passages, forecourt, hall routes, both sa’i lanes, the Hijr, tawaf and the Maqam ring gave the same results as v4.0.
+- Six further preset changes left texture, geometry and program counts unchanged. One light casts shadows and auto-update is off. No viewer console errors appeared. All exports ran, the full complex at 171 MB.
+- Views gain about 20–40 draw calls and 0.1–0.4 million triangles. **60 FPS on a laptop GPU remains unverified.**
+
 ## Blender export
 
 - Press Esc to release the pointer, open **Export GLB** and choose a landmark. H hides the entire HUD. The local r187 exporter and `js/export-glb.js` load on the first request. Files are generated in the browser.

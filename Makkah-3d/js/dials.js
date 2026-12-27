@@ -16,7 +16,9 @@ export const dials = {
   haze: {value: 0},
   // Cooling mist at the gate approach, by day only, and its clock.
   mist: {value: 0},
-  time: {value: 0}
+  time: {value: 0},
+  // Sunbeam and lit dust under the Safa oculus. Zero at night.
+  shaft: {value: 0}
 };
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');

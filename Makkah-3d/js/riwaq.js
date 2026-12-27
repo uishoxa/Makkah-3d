@@ -205,6 +205,7 @@ function finishes() {
   const stone = color => standard(color, {...marble, bumpScale:.1});
   const carved = color => standard(color, {map:relief,bumpMap:bump,bumpScale:.39});
   return {
+    cream:stone(0xf4e6cd),
     marble:stone(0xfdfaf9), shade:standard(0xa79989,surface('limestone')), sandstone:standard(0xe4ab78,surface('limestone')),
     relief:carved(0xfffcf6), ochre:carved(0xe1ac79),
     edge:standard(0xf4eee3), granite:standard(0x796f6a,{...surface('granite'),...reflection(.21)}), bronze:standard(0x896432,metal(.39,.84)),
@@ -328,8 +329,14 @@ function arch(template, m, spring, apex, top, halfSpan, depth, historic=false) {
   const rim = historic ? .28 : .42;
   const edge = (offset,z,flat=false) => i => point(i,offset,z,flat);
   strip(surround,edge(rim,face),edge(rim,face,true));
-  strip(m.shade,edge(0,-face),edge(0,-face,true),true);
-  strip(m.shade,edge(0,-face),edge(0,face),false,true);
+  // The gallery side and the soffit are seen at arm's length from the walk.
+  const inner = historic ? m.shade : m.cream;
+  strip(inner,edge(0,-face),edge(0,-face,true),true);
+  strip(inner,edge(0,-face),edge(0,face),false,true);
+  if (!historic) {
+    strip(m.gold,edge(.10,-face-.012),edge(.15,-face-.012),true);
+    strip(m.gold,edge(-.006,-face+.10),edge(-.006,-face+.14),false,true);
+  }
   const profile = [[0,0],[.12,.075],[.31,.075],[.37,.025],[.45,.025],
     [.53,.11],[.84,.11],[.94,.15],[1,0]];
   for (let k=1;k<profile.length;k++) {
@@ -362,6 +369,10 @@ function modernPier(m) {
       pier.box(m.edge,.113,.30,.175,i*.19,y+.145,.839);
   }
   pier.box(m.relief,1.47,7.16,1.53,0,16.71,0);
+  // Veined cladding wraps the returns and the gallery face of the upper pier.
+  pier.box(m.cream,1.51,7.16,1.52,0,16.71,-.03);
+  for (const side of [-1,1]) pier.box(m.gold,.026,6.9,.026,side*.742,16.69,-.795);
+  for (const y of [13.38,20.02]) pier.box(m.gold,1.46,.028,.022,0,y,-.795);
   for (const side of [-1,1]) pier.box(m.edge,.07,6.98,.09,side*.70,16.69,.805);
   const disk = new THREE.CylinderGeometry(.89,.89,.16,40).rotateX(PI/2);
   pier.add(m.edge,disk,0,18.01,.89);
@@ -382,11 +393,11 @@ function balustrade(m) {
     [-.283,top],[-.315,1.190],[-.315,1.150],[-.30,1.132],[-.235,1.125]]) section.lineTo(-z,y);
   const cap=new THREE.ExtrudeGeometry(section,{depth:BAY,bevelEnabled:false}).translate(0,0,-BAY/2).rotateY(PI/2);
   const at=cap.attributes.position,uv=cap.attributes.uv;
-  for (let i=0;i<at.count;i++) uv.setXY(i,at.getX(i)/3.6,(at.getZ(i)+at.getY(i))/3.6);
+  for (let i=0;i<at.count;i++) uv.setXY(i,at.getX(i)/2.4,(at.getZ(i)+at.getY(i))/2.4);
   cap.setIndex(Array.from({length:at.count},(_,i)=>i));
-  rail.add(m.marble,cap);
+  rail.add(m.cream,cap);
   for (const z of [-.19,.19]) rail.box(m.gold,BAY,.007,.014,0,top,z);
-  rail.box(m.marble,BAY,.29,.32,0,.198,0);
+  rail.box(m.cream,BAY,.29,.32,0,.198,0);
   rail.panel(m.mashrabiya,BAY,.72,0,.742,.04,9,.675);
   for (const y of [.405,1.085]) rail.box(m.bronze,BAY,.034,.085,0,y,.04);
   for (let i=-3;i<=3;i++) {

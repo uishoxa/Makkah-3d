@@ -1095,7 +1095,10 @@ function groundContact(parent) {
         float worn=.20*exp(-dist*(9.+6.*edge));
         gl_FragColor=vec4(.025,.02,.018,.39*exp(-5.*dist)+.14*exp(-dist*1.3));
         gl_FragColor.rgb+=vec3(.05,.032,.014)*worn*4.;
-        gl_FragColor.a=min(.8,gl_FragColor.a+worn);
+        // A tight line under the outer curve of the Hijr wall.
+        float outer=length(v)-hijr.y-hijr.z;
+        if(v.x<0. && outer>-.1) gl_FragColor.a+=.36*exp(-6.*max(0.,outer));
+        gl_FragColor.a=min(.86,gl_FragColor.a+worn);
       }`
   });
   const mask = put(parent,new THREE.PlaneGeometry(38,40),material,0,.034,0);

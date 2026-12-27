@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { dials } from './dials.js';
 import { groundStone } from './atmosphere.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { configure, metal, surface as finishSet } from './textures.js';
@@ -185,7 +186,19 @@ function finishes(scene,riwaq) {
       .replace('#include <aomap_fragment>','reflectedLight.indirectDiffuse*=finish.r;');
   };
   const bounce=bounceFinishes();
+  // Clear face-on, a cool teal edge where the curve turns away.
+  const guardGlass=solid({color:0xd8f1f2,envMap,roughness:.08,metalness:0,transparent:true,opacity:.05,
+    side:THREE.DoubleSide,depthWrite:false,forceSinglePass:true});
+  guardGlass.customProgramCacheKey=()=>'curved-guard-glass';
+  guardGlass.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+      float guardEdge=pow(1.-abs(dot(normalize(vNormal),normalize(vViewPosition))),2.6);
+      outgoingLight=mix(outgoingLight,outgoingLight*vec3(.22,.66,.64)+vec3(.004,.030,.029),min(1.,guardEdge*1.5));
+      diffuseColor.a=mix(.030,.50,guardEdge);
+      #include <opaque_fragment>`);
+  };
   return {
+    guardGlass,steel:solid({...metal(.22,.9,.92),color:0xb4b9bc}),
     vent:solid({...inlayOffset,roughness:.42,metalness:.55,envMap,map:texture(256,32,(c,w,h)=>{
       c.fillStyle='#c9c4b8';c.fillRect(0,0,w,h);c.fillStyle='#15130f';
       for(let i=0;i<32;i++) c.fillRect(i*8+2,5,4,h-10);
@@ -635,6 +648,17 @@ function granite() {
     const i=a&255,j=(a+1)&255,k=(b&255)*256,l=((b+1)&255)*256;
     return (1-v)*(field[k+i]*(1-u)+field[k+j]*u)+v*(field[l+i]*(1-u)+field[l+j]*u);
   }
+  // Four octaves over three crossed planes give a solid, seamless field, so
+  // the colour runs on from one boulder to the next. Roughly -1 to 1.
+  function solidNoise(x,y,z) {
+    let sum=0,amp=.62;
+    for(let k=1;k<9;k*=2.03) {
+      sum+=amp*(noise(x*k+17,y*k+z*k*.31)+noise(y*k+91,z*k-x*k*.27)+noise(z*k+53,x*k+y*k*.23));
+      amp*=.55;
+    }
+    return sum;
+  }
+  const strata=[[.70,.53,.39],[.54,.475,.415],[.80,.65,.49],[.45,.375,.315]];
   // The original grain pass consumed one sample per 512² texels before
   // construction. Preserve that exact boulder sequence independently of PBR.
   for(let i=0;i<512*512;i++) random();
@@ -647,7 +671,7 @@ function granite() {
       const g=new THREE.IcosahedronGeometry(1,fine);
       const pos=g.attributes.position,uv=g.attributes.uv;
       const a=random()*TAU,tilt=random()*.52-.26,offset=random()*70;
-      const tint=new THREE.Color().lerpColors(new THREE.Color(0x857d72),new THREE.Color(0xccbdab),random());
+      const tint=new THREE.Color().lerpColors(new THREE.Color(0xd0c9c0),new THREE.Color(0xffffff),random());
       // One draw per vertex of the original mesh keeps later boulders in place.
       for(let i=60*(detail+1)**2;i>0;i--) random();
       const ids=new Uint32Array(pos.count),seen=new Map(),P=[],shades=[];
@@ -690,10 +714,14 @@ function granite() {
         const hollow=max(crack,.75*(1-ramp(.03,.19,cleft)),.55*(1-ramp(.05,.26,step)),.6*(1-ramp(.30,.62,ridge)));
         const worn=ramp(.66,1.0,ridge)*(1-crack);
         const grain=.90+.20*noise(px*4,py*4)+.10*noise(px*31,py*31);
-        const ground=.45+.55*min(1,max(0,Y)*1.3);
-        const lit=grain*ground,dust=[.050,.047,.045],pale=[.80,.72,.62];
+        const ground=.62+.38*ramp(0,.7,Y);
+        const lit=grain*ground,dust=[.050,.047,.045],pale=[.90,.80,.66];
+        const warm=ramp(-.42,.42,solidNoise(X*.42,Y*.50,Z*.42)),rust=.62*ramp(-.02,.58,solidNoise(X*.95+40,Y*1.1,Z*.95)),
+          smoke=.55*ramp(.05,.62,solidNoise(X*.7-23,Y*.8+9,Z*.7));
         [tint.r,tint.g,tint.b].forEach((c,k)=>{
-          const stone=c*(1-.55*worn)+pale[k]*.55*worn;
+          let bed=strata[1][k]+(strata[0][k]-strata[1][k])*warm;
+          bed+=(strata[2][k]-bed)*rust;bed+=(strata[3][k]-bed)*smoke;
+          const stone=c*bed*(1-.55*worn)+pale[k]*.55*worn;
           shades.push(lit*(stone*(1-hollow*.92)+dust[k]*hollow*.92));
         });
       }
@@ -748,21 +776,78 @@ function granite() {
 function guard(m) {
   const k=new Kit('Mas’a • curved glass and stainless balusters',m);
   const r=5.97, angle=TAU/32;
-  k.add(m.glass,white,new THREE.CylinderGeometry(r,r,1.86,4,1,true,-angle/2,angle),0,1.09,0);
+  k.add(m.guardGlass,white,new THREE.CylinderGeometry(r,r,1.86,4,1,true,-angle/2,angle),0,1.09,0);
   for(const y of [.17,.65,2.06]) {
-    const g=new THREE.TorusGeometry(r,y===2.06?.055:.034,7,4,angle);
+    const g=new THREE.TorusGeometry(r,y===2.06?.055:.034,10,8,angle);
     g.rotateX(PI/2).rotateY(angle/2-PI/2);
-    k.add(m.metal,steel,g,0,y);
+    k.add(m.steel,steel,g,0,y);
   }
   for(let i=0;i<5;i++) {
     const a=angle*(i/5-.5),x=r*sin(a),z=r*cos(a);
     if(!i) {
-      k.drum(steel,.057,.057,0,2.06,x,z);
-      k.drum(steel,.116,.116,0,.086,x,z);
-      for(const y of [.71,1.92]) k.box(steel,.183,.08,.15,x,y,z,m.metal,a);
-    } else k.drum(steel,.019,.019,.17,.65,x,z,6);
+      k.drum(steel,.057,.057,0,2.06,x,z,16,m.steel);
+      k.drum(steel,.116,.116,0,.086,x,z,16,m.steel);
+      for(const y of [.71,1.92]) k.box(steel,.183,.08,.15,x,y,z,m.steel,a);
+    } else k.drum(steel,.019,.019,.17,.65,x,z,8,m.steel);
   }
   return k;
+}
+
+// Daylight under the Safa oculus: one soft open cone and one batch of drifting
+// dust. Both follow a preset dial, vanish at night and add no light objects.
+function sunShaft(root,base) {
+  const shared={amount:dials.shaft,time:dials.time,tint:{value:new THREE.Color(1,.80,.50)}};
+  // Keep the bloom weight stored in the target alpha.
+  const blend={transparent:true,depthWrite:false,blending:THREE.CustomBlending,blendSrc:THREE.SrcAlphaFactor,
+    blendDst:THREE.OneFactor,blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor};
+  const low=base+.05,high=18.9;
+  const cone=new THREE.CylinderGeometry(3.1,4.9,high-low,48,1,true).translate(0,(high+low)/2,0);
+  const shaft=new THREE.Mesh(cone,new THREE.ShaderMaterial({...blend,name:'Oculus sunbeam',side:THREE.DoubleSide,forceSinglePass:true,
+    uniforms:shared,
+    vertexShader:/* glsl */`varying vec3 vN,vEye;varying float vHigh;
+      void main() {
+        vHigh=uv.y;vN=normalize(normalMatrix*normal);
+        vec4 view=modelViewMatrix*vec4(position,1.);vEye=-view.xyz;
+        gl_Position=projectionMatrix*view;
+      }`,
+    fragmentShader:/* glsl */`uniform float amount;uniform vec3 tint;varying vec3 vN,vEye;varying float vHigh;
+      void main() {
+        float body=pow(abs(dot(normalize(vN),normalize(vEye))),2.2);
+        float a=.34*amount*body*(.10+.90*vHigh*vHigh)*smoothstep(0.,.10,vHigh)*smoothstep(1.,.96,vHigh);
+        gl_FragColor=vec4(tint,a);
+      }`}));
+  shaft.name='Mount Safa • oculus sunbeam';
+  const n=420,where=new Float32Array(3*n),seed=new Float32Array(3*n);
+  let s=7717;
+  const random=()=>((s=Math.imul(s,1664525)+1013904223>>>0)/4294967296);
+  for(let i=0;i<n;i++) {
+    const h=random(),a=TAU*random(),r=(4.7-1.7*h)*Math.sqrt(random());
+    where.set([r*cos(a),low+.6+h*(high-low-1.2),r*sin(a)],3*i);
+    seed.set([random(),random(),random()],3*i);
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.BufferAttribute(where,3));
+  g.setAttribute('seed',new THREE.BufferAttribute(seed,3));
+  const motes=new THREE.Points(g,new THREE.ShaderMaterial({...blend,name:'Golden dust',uniforms:shared,
+    vertexShader:/* glsl */`attribute vec3 seed;uniform float time;varying float vGlint;
+      void main() {
+        float t=time*(.10+.12*seed.y)+seed.x*6.283;
+        vec3 p=position+vec3(.42*sin(t),.35*sin(t*.63+seed.z*6.),.42*cos(t*.81));
+        vec4 view=modelViewMatrix*vec4(p,1.);
+        vGlint=.45+.55*sin(t*2.3+seed.z*9.);
+        gl_Position=projectionMatrix*view;
+        gl_PointSize=clamp((26.+30.*seed.z)/max(.5,-view.z),2.2,8.);
+      }`,
+    fragmentShader:/* glsl */`uniform float amount;uniform vec3 tint;varying float vGlint;
+      void main() {
+        float r=length(gl_PointCoord-.5)*2.;
+        gl_FragColor=vec4(tint*1.5,amount*1.1*vGlint*max(0.,1.-r));
+      }`}));
+  motes.name='Mount Safa • golden dust';
+  for(const o of [shaft,motes]) {
+    o.position.x=safa;o.frustumCulled=false;o.renderOrder=4;o.userData.sunlit=true;
+    root.add(o);
+  }
 }
 
 // The drum is open through the mezzanine. Its inner faces use reversed
@@ -1141,9 +1226,10 @@ export function buildMasa(scene,world,riwaq,exterior) {
   groundStone(root,new Set(['Mas’a • round rotunda columns','Mas’a • veined piers and wall lamps',
     'Mas’a • open portal soffits','Mas’a • west aisle and returns','Mas’a • recessed triple lights']),
     [base,upper],[9.47,upper-.46,15.83,20.14]);
+  sunShaft(root,base);
   const mirror=galleryMirror(root,walkableFloors.filter(mesh=>mesh.material===marble),marble,[base,upper]);
   // Omit the gallery from the courtyard mirror only.
-  root.traverse(o=>o.layers.set(5));
+  root.traverse(o=>o.layers.set(o.userData.sunlit?3:5));
   const stops={
     safa:[-104.7,base,1,-121,8.6,0],
     masa:[-85,base,3,-40,8,0],

@@ -25,3 +25,4 @@ The full project guide is imported here:
 - **v3.0 Hyper-Realism: complete.** Planar marble reflections, hero craftsmanship, baked light bounce, parallax hotel rooms and street-level props.
 - **v3.5 Photorealism micro-refinement: complete.** Honed marble reflections, readable Kiswah weave, varied skyline with aerial veil, Mas’a rails and vents, tighter floodlights.
 - **v4.0 Gates, piazza and transition zones: sections 1–4 complete.** Named gates with bronze doors, direction boards, banded piazza and pierced gallery railings. The Safa and Marwah bedrock is upgraded, but that part of the brief was cut off.
+- **v4.5 Visual polish: complete.** Hexagonal amber lanterns, bronze-screened upper windows, minaret collars, veined cream gallery piers, noise-blended bedrock, clearer guard glass and a Safa sunbeam.

@@ -249,6 +249,24 @@ function finishes(scene) {
     gold:standard(0xffc657,metal(.245,.97,1.15)),
     jewel:standard(0xeafffd,{map:enamel,roughness:.31,metalness:.35,envMap,envMapIntensity:.39}),
     warm:new THREE.MeshBasicMaterial({color:0xffdf97,toneMapped:false}),
+    // One pane per sixth of the drum: a pale core that deepens to the ribs.
+    amber:new THREE.MeshBasicMaterial({name:'Amber lantern glass',toneMapped:false,map:paint(384,128,(ctx,w,h)=>{
+      const pane=w/6;
+      for(let i=0;i<6;i++) {
+        ctx.save();ctx.beginPath();ctx.rect(i*pane,0,pane,h);ctx.clip();
+        ctx.fillStyle='#b8681f';ctx.fillRect(i*pane,0,pane,h);
+        ctx.translate((i+.5)*pane,h*.56);ctx.scale(.62,1);
+        const core=ctx.createRadialGradient(0,0,2,0,0,h*.62);
+        core.addColorStop(0,'#ffe3ab');core.addColorStop(.35,'#f5b863');core.addColorStop(1,'rgba(184,104,31,0)');
+        ctx.fillStyle=core;ctx.fillRect(-pane,-h,2*pane,2*h);
+        ctx.restore();
+      }
+      const shade=ctx.createLinearGradient(0,0,0,h);
+      shade.addColorStop(0,'rgba(60,26,6,.55)');shade.addColorStop(.28,'rgba(60,26,6,0)');
+      shade.addColorStop(.85,'rgba(60,26,6,0)');shade.addColorStop(1,'rgba(60,26,6,.35)');
+      ctx.fillStyle=shade;ctx.fillRect(0,0,w,h);
+    },true)}),
+    cage:standard(0x4a3322,metal(.42,.80)),
     clock:standard(0xffffff,{map:dial,emissiveMap:dial,emissive:0xfff1d2,emissiveIntensity:.34}),
     calligraphy:standard(0xffffff,{map:script,emissiveMap:script,emissive:0xfff1d2,emissiveIntensity:.12,metalness:.24,envMap,roughness:.36}),
     urban:litGlass(standard(0xffffff,{map:glazingMap(true),roughness:.81}),`
@@ -551,6 +569,23 @@ function lantern(kit,m,x,y,z) {
   }
   kit.ball(m.gold,x,y-1,z,.091);
   kit.panel(m.glow,x,y,z+.41,2.2,3.3);
+}
+
+// A tapered six-sided street lantern: amber panes held by thin ribs under a
+// stepped cap. The base sits at y and s scales the whole cage.
+function hexLantern(kit,m,x,y,z,s=1) {
+  const low=.235*s,high=.385*s,h=1.02*s;
+  kit.drum(m.cage,x,z,y-.17*s,y-.05*s,.07*s,.21*s,6);
+  kit.drum(m.cage,x,z,y-.05*s,y,.28*s,.28*s,6);
+  kit.drum(m.amber,x,z,y,y+h,low,high,6);
+  for(let i=0;i<6;i++) {
+    const a=PI/6+i*TAU/6,u=sin(a),v=cos(a);
+    kit.rod(m.cage,new THREE.Vector3(x+low*1.04*u,y-.01,z+low*1.04*v),new THREE.Vector3(x+high*1.03*u,y+h+.01,z+high*1.03*v),.036*s);
+  }
+  kit.drum(m.cage,x,z,y+h,y+h+.06*s,.47*s,.47*s,6);
+  kit.drum(m.cage,x,z,y+h+.06*s,y+h+.27*s,.43*s,.15*s,6);
+  kit.drum(m.cage,x,z,y+h+.27*s,y+h+.36*s,.17*s,.12*s,6);
+  kit.drum(m.gold,x,z,y+h+.36*s,y+h+.54*s,.045*s,.012*s,6);
 }
 
 function flutedColumn(kit,m,x,z,h,r) {
@@ -1446,12 +1481,9 @@ function plaza(root,m,sun,gateRadius,exterior) {
         const dx=1.2*sin(a),dz=1.2*cos(a);
         lights.rod(m.bronze,new THREE.Vector3(0,11.95,0),new THREE.Vector3(dx,13.01,dz),.135);
         lights.drum(m.gold,dx,dz,12.97,13.24,.19,.33,8);
-        lights.drum(m.warm,dx,dz,13.24,14.19,.293,.403,8);
-        lights.drum(m.dark,dx,dz,14.19,14.51,.5,.062,8);
-        lights.ball(m.gold,dx,14.53,dz,.089);
+        hexLantern(lights,m,dx,13.41,dz);
       }
-      lights.ball(m.warm,0,13.81,0,.466);
-      lights.drum(m.bronze,0,0,14.2,14.67,.48,.045,8);
+      hexLantern(lights,m,0,13.63,0,1.22);
     }
   }
   furnishPiazza(root,m,inlay,poles,start);
