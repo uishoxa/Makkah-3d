@@ -3,6 +3,7 @@ import { dials } from './dials.js';
 import { groundStone } from './atmosphere.js';
 import { configure, surface, metal } from './textures.js';
 import { finishInstances } from './instances.js';
+import { basinRelief, buildBasin, FOOT } from './basin.js';
 import { buildForecourt, openPavement } from './piazza.js';
 import { uplightBezel, uplightFinishes, uplightLens, uplightWash, UPLIGHTS, WASH_OFFSET } from './fittings.js';
 
@@ -1285,18 +1286,22 @@ function aerialVeil(root) {
   const variants=new Map();
   root.traverse(mesh=>{
     const source=mesh.material;
-    if(!source?.isMeshStandardMaterial || source.fog===false) return;
+    if(!source?.isMeshStandardMaterial || source.fog===false || source.userData.ownAir) return;
     if(!variants.has(source)) {
       const m=source.clone(),compile=source.onBeforeCompile,program=source.customProgramCacheKey()+'-veil';
       m.customProgramCacheKey=()=>program;
       m.onBeforeCompile=(shader,renderer)=>{
         compile.call(source,shader,renderer);
         shader.uniforms.veilLevel=dials.veil;
-        shader.fragmentShader='uniform float veilLevel;\n'+shader.fragmentShader.replace('#include <fog_fragment>',`
+        shader.uniforms.ridgeAir=dials.ridgeAir;
+        shader.fragmentShader='uniform float veilLevel; uniform vec2 ridgeAir;\n'+shader.fragmentShader.replace('#include <fog_fragment>',`
           #ifdef USE_FOG
-            gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,veilLevel*(1.-exp(-max(0.,vFogDepth-190.)/330.)));
-          #endif
-          #include <fog_fragment>`);
+            // The same air as the ridges, so no block looks further than the
+            // hill behind it, plus a light veil behind the mosque.
+            float veil=.55*veilLevel*(1.-exp(-max(0.,vFogDepth-190.)/330.));
+            float air=1.-exp(-pow(max(0.,vFogDepth-ridgeAir.x)/ridgeAir.y,1.3));
+            gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,1.-(1.-veil)*(1.-air)*(1.-smoothstep(2080.,2430.,vFogDepth)));
+          #endif`);
       };
       variants.set(source,m);
     }
@@ -1513,6 +1518,7 @@ function landscape(abraj,omar,piazza) {
   }
   const abrajDistance=reserve(abraj,190,134);
   const omarDistance=reserve(omar,366,108);
+  const relief=basinRelief(noise);
   function height(x,z) {
     const r=hypot(x,z);
     // Allow an extra two mesh cells beyond the pavement to keep slope
@@ -1536,7 +1542,13 @@ function landscape(abraj,omar,piazza) {
     const t=r+97*sin(5*a)+61*sin(9*a)+shift;
     const layer=(center,width)=>Math.exp(-(((t-center)/width)**2));
     const envelope=44+143*layer(927,207)+258*layer(1530,269)+376*layer(2310,351);
-    return -2.65+valley*envelope*(.29+ridge*.67+noise(x/530,z/530)*.35);
+    const foothills=envelope*(.29+ridge*.67+noise(x/530,z/530)*.35);
+    // The nearest blocks keep their original ground. The basin takes over
+    // behind them and leaves both tower sites level.
+    const outer=fade(r,FOOT,900);
+    if(outer===0) return -2.65+valley*foothills;
+    const clear=fade(abrajDistance(x,z),0,190)*fade(omarDistance(x,z),0,190);
+    return -2.65+valley*foothills*(1-outer)+clear*outer*relief(x,z);
   }
   function vacant(x,z,clearance) {
     if(abrajDistance(x,z)<clearance || omarDistance(x,z)<clearance) return false;
@@ -1564,53 +1576,6 @@ function mountainTexture() {
     ctx.putImageData(image,0,0);
   },true);
 }
-
-function mountains(terrain,root) {
-  const radial=128,spokes=576;
-  const vertices=[],uv=[],colors=[],indices=[];
-  const granite=new THREE.Color(0x614d47),ochre=new THREE.Color(0xc39872);
-  const color=new THREE.Color();
-  for(let j=0;j<=radial;j++) {
-    const r=j===0?0:426+2430*(j-1)/(radial-1);
-    for(let i=0;i<spokes;i++) {
-      const a=i*TAU/spokes;
-      const x=r*sin(a),z=r*cos(a),y=terrain.height(x,z);
-      vertices.push(x,y,z);
-      uv.push(x/93,(z+1.94*y)/93);
-      const band=sin(y*.21+1.8*sin(z*.021)+x*.022);
-      const rock=.34*terrain.noise(x*.006,z*.006)+.32*terrain.noise(x*.029,z*.029)+.14*band;
-      color.copy(granite).lerp(ochre,.11+rock);
-      if(y<0) color.setHex(0xb1a293);
-      colors.push(color.r,color.g,color.b);
-      if(j>0) {
-        const p=j*spokes+i,q=j*spokes+(i+1)%spokes;
-        indices.push(p-spokes,p,q,q,q-spokes,p-spokes);
-      }
-    }
-  }
-  const geo=new THREE.BufferGeometry();
-  geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
-  geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
-  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  const rock=mountainTexture();
-  const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({
-    vertexColors:true,map:rock,bumpMap:rock,bumpScale:.41,roughness:1
-  }));
-  // Mix broad erosion normals with the actual facet normals to bring
-  // back angular fractures without splitting or duplicating the grid.
-  mesh.material.onBeforeCompile=shader=>{
-    const pass='#include <normal_fragment_begin>';
-    shader.fragmentShader=shader.fragmentShader.replace(pass,pass+`
-      vec3 rockFace=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));
-      normal=normalize(mix(normal,rockFace,0.51));
-    `);
-  };
-  mesh.name='Makkah valley and granite ridges';
-  root.add(mesh);
-}
-
 
 // A plan-space street surface fills the gaps between the raised hotel pads.
 // It is drawn once at startup, including cast shadows for the nearest blocks.
@@ -1846,7 +1811,7 @@ export function buildSkyline(scene,exterior,sun=new THREE.Vector3(-.73,.94,-.96)
   valley.name='Makkah • surrounding city';
   const outline=exterior.piazza.points.map(p=>[p.x,p.y]);
   const terrain=landscape(abraj,omar,exterior.piazza);
-  mountains(terrain,valley);
+  buildBasin(terrain,valley,mountainTexture());
   const landmarks=[abraj,omar].map((group,i)=>[
     group.position.x,group.position.z,group.rotation.y,i?186:299,i?92:201,i?40:PODIUM_ROOF
   ]);

@@ -287,36 +287,66 @@ function macroField() {
 // courtyard and hall floors stay continuous where they meet. The sum is
 // clamped to 6% per channel in display space, hence the 2.2 exponent on
 // linear albedo. Applied linearly it falls below 2% after tone mapping.
-export function varyLargeSurfaces(scene) {
+//
+// `zones` lists [group, floor levels, soiling, outdoors]. The first group that
+// holds a mesh decides where its walls meet a floor. The Haram is washed many
+// times a day, so interiors and the Mataf stay far cleaner than the street.
+export function varyLargeSurfaces(scene, zones=[]) {
+  const place=new Map();
+  for (const zone of zones) zone[0]?.traverse(mesh=>{
+    if (mesh.material && !place.has(mesh.material)) place.set(mesh.material,zone);
+  });
   const stones=new Set(['paving','marble','limestone','granite'].map(k=>k+' • ORM'));
   const map={value:macroField()}, done=new Set();
   scene.traverse(({material:m})=>{
     if (!m?.isMeshStandardMaterial || !stones.has(m.roughnessMap?.name) || done.has(m)) return;
     done.add(m);
     const compile=m.onBeforeCompile;
-    const key=m.customProgramCacheKey()+'-macro';
+    const [,floors=[0],soiling=0,outdoors=false]=place.get(m)||[];
+    const foot=floors.map(y=>`siteFloor=vSiteY>${(y-.06).toFixed(3)}?${y.toFixed(3)}:siteFloor;`).join(' ');
+    const key=m.customProgramCacheKey()+'-macro-'+floors.join()+soiling+outdoors;
     m.customProgramCacheKey=()=>key;
     m.onBeforeCompile=function(shader,renderer) {
       compile.call(this,shader,renderer);
       shader.uniforms.macroMap=map;
       // An oblique projection has no degenerate wall or floor orientation
       // and needs no triplanar blend.
-      shader.vertexShader='varying vec2 vMacro;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+      shader.vertexShader='varying vec2 vMacro; varying float vSiteY;\n'+shader.vertexShader.replace('#include <project_vertex>',`
         #include <project_vertex>
         vec4 macroPoint=vec4(transformed,1.);
         #ifdef USE_INSTANCING
           macroPoint=instanceMatrix*macroPoint;
         #endif
         macroPoint=modelMatrix*macroPoint;
+        vSiteY=macroPoint.y;
         vMacro=vec2(dot(macroPoint.xyz,vec3(.83,.22,-.51)),dot(macroPoint.xyz,vec3(.39,.71,.58)));`);
-      shader.fragmentShader='uniform sampler2D macroMap; varying vec2 vMacro;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+      shader.fragmentShader='uniform sampler2D macroMap; varying vec2 vMacro; varying float vSiteY;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
         vec3 broad=texture2D(macroMap,vMacro/173.).rgb;
         vec3 local=texture2D(macroMap,mat2(.788,.616,-.616,.788)*vMacro/41.+.37).rgb;
         vec2 drift=(.62*broad.rg+.38*local.rg)*2.-1.;
         float wear=smoothstep(.52,.92,.45*broad.b+.55*local.b);
         diffuseColor.rgb*=pow(1.+clamp(.056*drift.x+.030*drift.y*vec3(1.,.08,-1.)
-          -.030*wear*vec3(.75,.95,1.2),-.06,.06),vec3(2.2));`);
+          -.030*wear*vec3(.75,.95,1.2),-.06,.06),vec3(2.2));
+        // Faces that stand up collect dust where they meet the ground, in an
+        // uneven band 0.6 to 1.2 m high. Lying slabs carry the traffic wear.
+        float standing=1.-smoothstep(.30,.72,abs(dot(normalize(vNormal),viewMatrix[1].xyz)));
+        float siteFloor=-99.; ${foot}
+        float skirt=1.-smoothstep(0.,mix(.6,1.2,local.g),vSiteY-siteFloor);
+        float soil=standing*skirt*(.45+.55*local.r)*${soiling.toFixed(3)};
+        ${outdoors ? `// Run-off leaves faint vertical lines under the copings.
+        float line=texture2D(macroMap,vec2(vMacro.x/7.3,vSiteY/83.)).b;
+        soil+=standing*smoothstep(.55,.90,line)*.16*(.4+.6*broad.r);` : ''}
+        // Settled dust tans pale marble and greys dark granite alike.
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.30,.235,.165)*(.6+.8*local.g),soil);
+        // Irregular re-honed or replaced patches, about 4 to 9 m across.
+        float patchy=texture2D(macroMap,mat2(.6,.8,-.8,.6)*vMacro/57.+.13).b;
+        float renewed=smoothstep(.50,.56,patchy);
+        diffuseColor.rgb*=pow(1.+(1.-standing)*(.050*renewed-.025),2.2);`)
+        // Paths are worn smoother than the untouched stone beside them.
+        .replace('#include <metalnessmap_fragment>',`
+        roughnessFactor=clamp(roughnessFactor*(1.+(1.-standing)*(.16*(1.-broad.g)-.13*wear-.05*renewed))+.30*soil,.05,1.);
+        #include <metalnessmap_fragment>`);
     };
   });
   return done.size;

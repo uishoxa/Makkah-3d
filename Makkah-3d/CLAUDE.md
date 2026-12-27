@@ -26,3 +26,4 @@ The full project guide is imported here:
 - **v3.5 Photorealism micro-refinement: complete.** Honed marble reflections, readable Kiswah weave, varied skyline with aerial veil, Mas’a rails and vents, tighter floodlights.
 - **v4.0 Gates, piazza and transition zones: sections 1–4 complete.** Named gates with bronze doors, direction boards, banded piazza and pierced gallery railings. The Safa and Marwah bedrock is upgraded, but that part of the brief was cut off.
 - **v4.5 Visual polish: complete.** Hexagonal amber lanterns, bronze-screened upper windows, minaret collars, veined cream gallery piers, noise-blended bedrock, clearer guard glass and a Safa sunbeam.
+- **v5.0 Mountain basin, doves and lived-in surfaces: complete.** Dark 360° granite ridges with hillside lights, a GPU-animated dove flock (`js/life.js`), shared instanced modules and washed-stone weathering.

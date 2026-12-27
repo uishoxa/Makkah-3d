@@ -31,6 +31,7 @@ export const PRESETS = {
     vignette: .14, curve: .07,
     shade: new THREE.Color(1, 1, 1), light: new THREE.Color(1.015, 1, .975),
     haloSprites: .35, bounce: .34, bounceTint: rgb('#ffdfae'), windows: .06, beacon: 0, haze: .55, veil: .46, aviation: .06, mist: .05, shaft: .62,
+    ridgeAir: [720, 2700], hillside: 0, flock: new THREE.Color(.34, .33, .31),
     wash: 0, room: .16, hallFill: [1.78, 1.60, 1.30], skyShare: .30,
     lamps: {flood: [.55, .02], crescent: [1, .28], emerald: [1, 0], strip: [.25, .62],
       dial: [.8, 0], script: [.9, 0], gold: [1, 0], ring: [.62, 0], uplight: [.5, 0],
@@ -49,6 +50,7 @@ export const PRESETS = {
     vignette: .17, curve: .09,
     shade: new THREE.Color(.92, .97, 1.13), light: new THREE.Color(1.04, 1.04, .88),
     haloSprites: .75, bounce: .95, bounceTint: rgb('#ffab57'), windows: .72, beacon: .45, haze: .75, veil: .52, aviation: .55, mist: 0, shaft: .80,
+    ridgeAir: [560, 1900], hillside: .30, flock: new THREE.Color(.42, .27, .17),
     wash: .8, room: .45, hallFill: [1.46, 1.14, .72], skyShare: .85,
     lamps: {flood: [.8, .16], crescent: [1, .62], emerald: [.8, .45], strip: [.1, .82],
       dial: [.6, .5], script: [.6, .6], gold: [1, .5], ring: [.3, .65], uplight: [.2, .72],
@@ -67,6 +69,7 @@ export const PRESETS = {
     vignette: .20, curve: .12,
     shade: new THREE.Color(.94, .98, 1.06), light: new THREE.Color(1.03, 1, .96),
     haloSprites: 1, bounce: 1.25, bounceTint: rgb('#ffbd62'), windows: 1, beacon: 1, haze: .50, veil: .44, aviation: 1, mist: 0, shaft: 0,
+    ridgeAir: [700, 2500], hillside: 1, flock: new THREE.Color(.60, .43, .24),
     wash: .62, room: 1, hallFill: [1.22, .84, .46], skyShare: .70,
     lamps: {flood: [0, 1], crescent: [.6, 1], emerald: [.06, 1], strip: [0, 1],
       dial: [0, 1], script: [0, 1], gold: [.7, 1], ring: [0, 1], uplight: [0, 1],
@@ -133,8 +136,8 @@ function addSky(scene, sunDirection, phase, cityDirection) {
     name: 'Makkah sky',
     uniforms: {
       sunDir: {value: sunDirection}, cityDir: {value: cityDirection}, phase,
-      zenith: {value: new THREE.Color()}, midSky: {value: new THREE.Color()}, horizon: {value: new THREE.Color()},
-      airDensity: {value: 0}, midBand: {value: new THREE.Vector2()},
+      zenith: dials.skyZenith, midSky: dials.skyMid, horizon: dials.skyHorizon,
+      airDensity: dials.skyDensity, midBand: dials.skyBand,
       haloColor: {value: new THREE.Color()}, haloLobes: {value: new THREE.Vector3()},
       cloudColor: {value: new THREE.Color()}, cloudCover: {value: 0}, cityGlow: {value: new THREE.Color()}
     },
@@ -277,11 +280,10 @@ function addStars(scene, sky, renderer) {
   return {level, stars};
 }
 
-// Three open rings of haze stand between the mosque and the ridges. Each is
-// densest at the valley floor and shares the live fog colour, so successive
-// ranges separate by distance without any volumetric pass.
+// One open ring of haze stands behind the nearest towers, densest at the
+// valley floor. The ridges carry their own distance air in js/basin.js.
 function addHaze(scene) {
-  for (const [radius, top, strength] of [[640, 135, .20], [1010, 215, .26], [1460, 330, .30]]) {
+  for (const [radius, top, strength] of [[640, 135, .20]]) {
     const geometry = new THREE.CylinderGeometry(radius, radius, top + 30, 96, 1, true);
     const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
       name: 'Valley haze', transparent: true, depthWrite: false, side: THREE.BackSide,
@@ -744,7 +746,8 @@ export function createAtmosphere(scene, renderer, camera) {
     ['room', room.level, 'value'], ['hallFill', room.hall], ['skyShare', skyShare, 'value'], ['haloSprites', live, 'sprites'], ['bounce', live, 'bounce'],
     ...[...bounces.keys()].map(material => ['bounceTint', material.color]),
     ['windows', dials.windows, 'value'], ['beacon', dials.beacon, 'value'], ['haze', dials.haze, 'value'],
-    ['veil', dials.veil, 'value'], ['aviation', dials.aviation, 'value'], ['mist', dials.mist, 'value'], ['shaft', dials.shaft, 'value'], ['wash', live, 'wash'],
+    ['veil', dials.veil, 'value'], ['aviation', dials.aviation, 'value'], ['mist', dials.mist, 'value'], ['shaft', dials.shaft, 'value'], ['hillside', dials.hillside, 'value'],
+    ['ridgeAir', dials.ridgeAir.value], ['flock', dials.flock.value], ['wash', live, 'wash'],
     ...Object.entries(lamps).map(([type, level]) => ['lamps.' + type, level])
   ], PRESETS);
   const spriteList = [...sprites], bounceList = [...bounces], washList = [...washes];

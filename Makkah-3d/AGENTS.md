@@ -13,6 +13,7 @@
 - `js/minarets.js` builds the monumental gates and minarets and integrates the detailed expansion prayer halls from `js/halls.js`, which cover the whole outer footprint.
 - `js/fittings.js` holds the shared micro-details: Quran shelves, rahals, Zamzam dispensers, crowd stanchions and recessed uplights.
 - `js/gates.js` adds the gate name plaques, open bronze doors, engraved panels and facade lighting. `js/wayfinding.js` owns the bundled Arabic font, the inscription helper and the direction-board atlas. `js/piazza.js` lays the banded forecourt and its rails, bollards, site maps and mist.
+- `js/basin.js` builds the 360° ring of granite ridges, its own distance air and the hillside lamps. `js/life.js` holds the doves over the Kaaba and the forecourt.
 - `js/dials.js` holds the uniforms shared by the scene builders and the lighting presets: window occupancy, spire pulse, aviation blink, aerial veil and valley haze.
 - **Zone 2 completed** — `js/masa.js` builds the two-level Mas'a, Safa and Marwah rotundas, stairways, and green-lit jogging section. The controller registers the decks, balconies, landings, and treads. Press `M` to cycle through the gallery views.
 - **Zone 3 completed** — `js/skyline.js` builds the Abraj Al Bait podium, recessed granite portal, six hotel wings, clock shaft, four Makkah-time dials, and jeweled spire. Use `#portal` for the walking approach and `#tower` or `#clock` for aerial views. The module also builds Jabal Omar and the Makkah mountains.
@@ -215,6 +216,33 @@ The optimized version uses smaller relief maps, shared slab images and single OR
 - In headless Chromium with SwiftShader, all 14 view transforms matched v4.0. There are 822 mesh records and 667 instanced batches, all with valid bounds. The gate passages, forecourt, hall routes, both sa’i lanes, the Hijr, tawaf and the Maqam ring gave the same results as v4.0.
 - Six further preset changes left texture, geometry and program counts unchanged. One light casts shadows and auto-update is off. No viewer console errors appeared. All exports ran, the full complex at 171 MB.
 - Views gain about 20–40 draw calls and 0.1–0.4 million triangles. **60 FPS on a laptop GPU remains unverified.**
+
+## v5.0 — Mountain basin, doves and lived-in surfaces
+
+**Completed.** The mosque layout, teleports, walkable floors, colliders and the single cached shadow map are unchanged. `js/life.js` now exists. The `O` drone mode and `U` audio still do not.
+
+- **Basin** — `basinRelief` in `js/basin.js` replaces the terrain from 700 m outwards. It sums two crests: near hills at about 1.13 km and a rear range at about 1.83 km. `NEAR` and `FAR` place Abu Qubays, Khandama, Ajyad, Quaiqian, al-Nour and Thawr on their real bearings. Distances are compressed and heights exaggerated. Ridged noise, run-off gullies and dipping benches shape the slopes. `clear` keeps the Abraj and Jabal Omar sites level. City blocks beyond 700 m sit on the new ground, so many of them moved.
+- **Rock colour** — Vertex colours come from the form: charcoal in hollows and on cliffs, umber faces, ochre crests and talus fans. The shader projects the rock texture on three axes. Its tone is deliberately dark.
+- **Distance air** — `ridgeAir` in `PRESETS` is the start and scale of the air, in metres. The ridges fade towards the live sky gradient, shared through `dials`, and are gone by 2430 m, inside the far plane. The same term dims the city in `aerialVeil`. `ownAir` in a material's `userData` keeps the veil off it. Only the 640 m ring from `addHaze` remains.
+- **Hillside lamps** — One `Points` draw of switchback lanes and house clusters below 150 m, driven by `hillside` (Day 0, Sunset 0.30, Night 1).
+- **Doves** — 202 birds in one `InstancedMesh`. The vertex shader computes orbit, bank from v²/(g·r), bobbing, speed drift and 5.6–7.3 Hz flapping in bursts, all from `dials.time`. Under reduced motion they hang still. Court rings stay between 18 and 42 m and inside 42.2 m of the Kaaba, short of the floodlight masts at 46.7 m. A second party of 30 turns over the forecourt. Birds are drawn about 1.5 times life size to read from the ground. Recheck those clearances before changing a tier.
+- **Weathering** — `varyLargeSurfaces(scene, zones)` takes `[group, floor levels, soiling, outdoors]`. Standing faces get a dust film over 0.6–1.2 m above each level, which tans pale stone and greys dark granite. Outdoor walls add faint run-off lines. Floors get smoother worn paths and patches of renewed slabs. Interiors are cleaner than the street because the Haram is washed constantly. Lying surfaces only change in tone by a few per cent.
+- **Modular kits** — `shareModules` in `js/instances.js` runs last in `js/main.js`. It shares equal geometry between assemblies, joins batches of the same module under one parent, and instances loose copies inside the groups named there. Walkable floors are excluded. Batches with dynamic matrices and meshes with `userData` are left alone. Code that looks up a mesh by name must run before it.
+- **Research** — Rock types, summit bearings, dove behaviour and bank angles come from published sources. No survey of soiling on the Haram was found, so the weathering strengths are estimates.
+
+### v5.0 checks
+
+- In headless Chromium with SwiftShader, all 14 view transforms matched v4.5. There are 788 mesh records, down from 822, and 671 instanced batches with valid bounds. The only batches that changed are the merged modules, the terrain, the city blocks on it, two removed haze rings and the doves.
+- The gate passages, forecourt, hall routes, both sa’i lanes, the Hijr, tawaf and the Maqam ring gave the same results as v4.5.
+- Six further preset changes left texture, geometry and program counts unchanged. One light casts shadows, auto-update is off and the far plane is 2500 m. All exports ran, the full complex at 167 MB. The doves are not exported.
+- Paired software timings at Night, three frames each, v4.5 then v5.0. Startup rose from about 5.3 to 6.0 s in one run. **60 FPS on a laptop GPU remains unverified.**
+
+| View | Frame ms | Draw calls | Million triangles |
+| --- | ---: | ---: | ---: |
+| Mataf | 1736 / 1883 | 1145 / 1089 | 11.46 / 11.77 |
+| Second-floor Riwaq | 1910 / 2003 | 1155 / 1099 | 11.52 / 11.82 |
+| King Abdulaziz Gate | 1750 / 1846 | 1152 / 1096 | 11.83 / 12.13 |
+| Clock Tower | 1014 / 1098 | 713 / 700 | 8.11 / 8.35 |
 
 ## Blender export
 

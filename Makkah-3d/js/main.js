@@ -7,7 +7,9 @@ import { buildMinarets } from './minarets.js';
 import { buildMasa } from './masa.js';
 import { buildSkyline } from './skyline.js';
 import { createAtmosphere, daylight } from './atmosphere.js';
+import { buildLife } from './life.js';
 import { animateDials } from './dials.js';
+import { shareModules } from './instances.js';
 import { createControls } from './controls.js';
 
 // Register future modules with scene.add(root) and, for moving parts,
@@ -38,6 +40,7 @@ const riwaq = buildRiwaq(scene);
 export const exterior = buildMinarets(scene, world, riwaq, sunDirection);
 export const masa = buildMasa(scene, world, riwaq, exterior);
 export const skyline = buildSkyline(scene, exterior, sunDirection);
+export const doves = buildLife(scene, exterior.gates);
 const site = {
   ...exterior,
   towerView: skyline.towerView,
@@ -85,7 +88,19 @@ scene.add(controls.planCamera);
 export const atmosphere = createAtmosphere(scene, renderer, camera);
 atmosphere.mirrors.push(masa.mirror);
 shareFinishSamples(scene);
-varyLargeSurfaces(scene);
+const street = exterior.elevation, part = name => scene.getObjectByName(name);
+varyLargeSurfaces(scene, [
+  // [group, floors, soiling at the foot of walls, outdoors]
+  [kaaba.volume, [0], .07, false],
+  [riwaq.root, [0, 6, 12], .20, false],
+  [part('Zone 1 • expansion prayer halls'), [street], .15, false],
+  [masa.root, [street], .14, false],
+  [exterior.root, [street, street + 1.24], .46, true],
+  [skyline.abraj, [street], .36, true],
+  [scene, [street], .34, true]
+]);
+// Last, once names and materials have done their work.
+export const modules = shareModules(scene, ['Hijr • brass lantern', 'Stonework and attachments'], world.walkableFloors);
 
 // Reuse the blurred reflection between cloth updates while the eye is
 // stationary. A camera move, lighting change or resize refreshes it at once.

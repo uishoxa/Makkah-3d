@@ -1,3 +1,5 @@
+import { Color, Vector2 } from 'three';
+
 // Live values shared by the scene builders and the lighting presets. The
 // preset mixer in atmosphere.js writes them, and shaders keep a reference to
 // the same uniform objects. Nothing here is allocated or replaced per frame.
@@ -18,7 +20,16 @@ export const dials = {
   mist: {value: 0},
   time: {value: 0},
   // Sunbeam and lit dust under the Safa oculus. Zero at night.
-  shaft: {value: 0}
+  shaft: {value: 0},
+  // The dome's own gradient, so distant ridges fade into the sky behind them.
+  skyZenith: {value: new Color()}, skyMid: {value: new Color()}, skyHorizon: {value: new Color()},
+  skyDensity: {value: 0}, skyBand: {value: new Vector2()},
+  // Distance in metres where the ridges start to pale, and how slowly.
+  ridgeAir: {value: new Vector2(500, 1700)},
+  // Lanes and houses on the lower slopes, at sunset and night.
+  hillside: {value: 0},
+  // Light returned from the courtyard to the underside of the doves.
+  flock: {value: new Color()}
 };
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
