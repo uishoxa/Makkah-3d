@@ -4,6 +4,7 @@ import { configure, surface, metal } from './textures.js';
 import { finishInstances } from './instances.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { uplight, UPLIGHTS } from './fittings.js';
+import { NAVE } from './nave.js';
 import { buildExpansionHalls } from './halls.js';
 import { buildGateDetails } from './gates.js';
 import { PLAN } from './world.js';
@@ -760,9 +761,9 @@ function boundary(points) {
 
 // Triangulate the actual concave outlines with an explicit courtyard hole.
 // Top, soffit and edge vertices stay separate for hard limestone arrises.
-function slab(outline,hole,y,depth,period=1) {
-  const rings=hole?[outline,hole]:[outline];
-  const triangles=THREE.ShapeUtils.triangulateShape(outline.slice(),hole?[hole.slice()]:[]);
+function slab(outline,hole,y,depth,period=1,opening) {
+  const holes=[hole,opening].filter(Boolean),rings=[outline,...holes];
+  const triangles=THREE.ShapeUtils.triangulateShape(outline.slice(),holes.map(ring=>ring.slice()));
   const points=rings.flat(),n=points.length;
   const positions=[],uv=[],indices=[];
   function vertex(p,h) {
@@ -1356,8 +1357,11 @@ export function buildMinarets(scene,world,riwaq,sunDirection) {
   const floor=new THREE.Mesh(slab(piazza.points,edge,elevation,5.9),paving);
   floor.name='Veined marble outer piazza';
   root.add(floor);
-  const roof=new THREE.Mesh(slab(plan.outline,inner,deckY,.46,6),m.roof);
+  // The nave vault rises through this opening into the hollow storey above.
+  const naveHole=trace([[NAVE.from,-NAVE.half],[NAVE.to,-NAVE.half],[NAVE.to,NAVE.half],[NAVE.from,NAVE.half]]);
+  const roof=new THREE.Mesh(slab(plan.outline,inner,deckY,.46,6,naveHole),m.roof);
   roof.name='Outer passage roof';
+  roof.userData.covered=naveHole.map(p=>[p.x,p.y]);
   root.add(roof);
   const roofFloors=[roof];
   const wall=facadeBay(m);
@@ -1370,7 +1374,7 @@ export function buildMinarets(scene,world,riwaq,sunDirection) {
   architecture.position.y=elevation;
   root.add(architecture);
   const halls=buildExpansionHalls({Assembly,archPoint,stoneBlock,archivolt,lancet,
-    plan,sitePoint,siteYaw,trace,boundary,frame,riwaq,architecture,colliders,deckY,base:m,edge});
+    plan,sitePoint,siteYaw,trace,boundary,frame,riwaq,architecture,colliders,deckY,base:m,edge,naveHole});
   const portal=portalBay(m),lamp=gateLamp(m),crest=crenellation(m);
   const base=towerBase(m),tier=balcony(m),body=shaft(m),finial=crown(m);
   const uplights=new Assembly('Gates and minarets • '+UPLIGHTS);
@@ -1440,6 +1444,7 @@ export function buildMinarets(scene,world,riwaq,sunDirection) {
   passageStructure(plan,inner,m,colliders,assemblies,halls);
   const hallCarpet=halls.finish();
   groundStone(architecture,new Set(['Zone 1 • marble columns and luminous capitals',
+    'Zone 1 • monumental nave piers and luminous capitals','Zone 1 • nave focal arches',
     'Zone 1 • carved pointed arches','Zone 1 • projecting corner piers','Zone 1 • mashrabiya wall bays','Zone 1 • bronze doorway bays',
     'Zone 1 • Mataf-side gallery wall','Zone 1 • inner entrance arches',
     'Zone 1 • portal linings']),[elevation],[elevation+7.44,elevation+15.84]);

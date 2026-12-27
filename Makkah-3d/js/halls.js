@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { configure, surface, metal } from './textures.js';
 import { finishInstances } from './instances.js';
 import { SHELF, RAHAL, DISPENSER, bounceFinishes } from './fittings.js';
+import { NAVE, buildNave } from './nave.js';
 
 const {sin,cos,PI,abs,hypot,max} = Math;
 const turn=2*PI;
@@ -591,7 +592,7 @@ function mezzanine(part,api,m,y) {
 
 // Two-storey perimeter bay: a deep arch below, an arcaded gallery above.
 // Alternate bays hold a brass mashrabiya screen or a bronze-framed doorway.
-function wallBay(api,m,door) {
+function wallBay(api,m,door,railing) {
   const {Assembly,lancet,archPoint}=api;
   const part=new Assembly(door?'Zone 1 • bronze doorway bays':'Zone 1 • mashrabiya wall bays');
   const r=2.9,spring=5,rise=2.75,sill=door?0:1.18;
@@ -640,9 +641,19 @@ function wallBay(api,m,door) {
   part.panel(m.frieze,9.97,.62,0,9.62,FRONT+.02);
   for(const y of [9.24,10]) part.box(m.trim,10,.15,.30,0,y,FRONT);
   mezzanine(part,api,m,10.05);
+  balcony(part,m,railing);
   part.box(m.stone,10,2.78,FRONT-BACK,0,15.83,(FRONT+BACK)/2);
   crownBand(part,m);
   return part;
+}
+// An open balcony on carved brackets, in front of the arcaded upper storey.
+function balcony(part,m,railing) {
+  const y=10.05,z=FRONT+1.5;
+  part.box(m.trim,10,.20,1.62,0,y-.10,FRONT+.81);
+  part.box(m.brass,10,.05,1.68,0,y-.225,FRONT+.82);
+  for(const x of [-4.4,-1.52,1.52,4.4]) for(const [h,reach,at] of [[.24,1.24,y-.36],[.24,.82,y-.6],[.22,.42,y-.83]])
+    part.box(m.trim,.34,h,reach,x,at,FRONT+reach/2);
+  railing(part,10,5,y,z);
 }
 function crownBand(part,m) {
   part.panel(m.frieze,9.97,.80,0,15.02,FRONT+.02);
@@ -774,7 +785,7 @@ function marbleSheen(outline,hole,posts,tiers,rings,hanging) {
     for(const pose of posts.matrices) spot(pose.elements[12],pose.elements[14],1.43,'#00f500');
     for(const lamp of [tiers,rings,hanging]) for(const pose of lamp.matrices) {
       const x=pose.elements[12],z=pose.elements[14];
-      if(lamp===rings) {
+      if(lamp===rings) { // lit rings
         for(const r of [5,3.16]) {
           ctx.beginPath();ctx.arc(x,z,r,0,turn);
           stroke(ctx,'#560000',1.05);stroke(ctx,'#ee0000',.48);
@@ -904,13 +915,15 @@ export function buildExpansionHalls(api) {
 
   // Emit the original detailed assemblies once. Camera movement never
   // changes their transforms, fixture counts or material assignments.
+  const nave=buildNave(api,m,{canvas,archBand,ring,rod,turnProfile,lantern,glowCross,flat,frameInlay,visibleFaces});
+  const inNave=p=>nave.at(p.dot(north),p.dot(east));
   const post=pillar(Assembly,m,true);
   const arches=arcade(api,m,true);
   const coffer=ceiling(Assembly,m,true);
   const hanging=pendant(Assembly,m,true);
   const tiers=chandelier(Assembly,m,true);
   const rings=emeraldRings(Assembly,m,true);
-  const screens=wallBay(api,m,false),doorways=wallBay(api,m,true);
+  const screens=wallBay(api,m,false,nave.railing),doorways=wallBay(api,m,true,nave.railing);
   const courtside=courtWall(api,m);
   const portals=gateLining(api,m);
   const lamps=sconce(Assembly,m,true),recessLamps=sconce(Assembly,m,false);
@@ -963,13 +976,13 @@ export function buildExpansionHalls(api) {
   // The same rosette plate closes every irregular edge bay up to the walls.
   // It sits just below the original slab, behind the deeper coffers.
   {
-    const rings=[footprint,riwaq.roofEdge],points=rings.flat();
+    const rings=[footprint,riwaq.roofEdge,api.naveHole],points=rings.flat();
     const vertices=[],uv=[],indices=[];
     for(const v of points) {
       vertices.push(v.x,17.191,v.y);
       uv.push(v.dot(north)/18,v.dot(east)/18);
     }
-    for(const tri of THREE.ShapeUtils.triangulateShape(footprint.slice(),[riwaq.roofEdge.slice()])) indices.push(...tri);
+    for(const tri of THREE.ShapeUtils.triangulateShape(footprint.slice(),[riwaq.roofEdge.slice(),api.naveHole.slice()])) indices.push(...tri);
     const geo=new THREE.BufferGeometry();
     geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
     geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
@@ -989,9 +1002,18 @@ export function buildExpansionHalls(api) {
   };
   function support(p,i,j) {
     if(!contains(p)) return false;
-    post.place(p,siteYaw);
     grid.set(i*512+j,p);
-    columns.push({p,i,j});
+    const major=inNave(p);
+    columns.push({p,i,j,major});
+    if(major) {
+      nave.piers.place(p,siteYaw);
+      nave.mats.place(p,siteYaw);
+      dark.place(p,siteYaw,8.4,1,6.2);
+      stats.columns++;
+      colliders.add(p,siteYaw,4.7,3.2,0,17.2);
+      return true;
+    }
+    post.place(p,siteYaw);
     dark.place(p,siteYaw,4.64,1,4.64);
     // Columns on the steps down to the court stand on longer footings.
     if(terrace.distance(p.x,p.y)<2) footing.place(p,siteYaw);
@@ -1004,12 +1026,18 @@ export function buildExpansionHalls(api) {
   }
 
   function structure() {
-    for(const {p,i,j} of columns) {
+    for(const {p,i,j,major} of columns) {
       for(const step of [512,1]) {
         const key=i*512+j;
         const q=grid.get(key+step) || grid.get(key+2*step);
         if(!q) continue;
-        const center=p.clone().lerp(q,.5),span=p.distanceTo(q);
+        const other=inNave(q);
+        // The vault replaces the flat beams across the raised nave.
+        if(major && other && step===1) continue;
+        const center=p.clone().lerp(q,.5),full=p.distanceTo(q);
+        // Arches start at the face of the wide nave piers, not at their axis.
+        const trim=step===512?1.41:.51,a=major?trim:0,b=other?trim:0,span=full-a-b;
+        center.addScaledVector(q.clone().sub(p).normalize(),(a-b)/2);
         const yaw=-Math.atan2(q.y-p.y,q.x-p.x);
         if(!fits(center,yaw,span,1.54,.5)) continue;
         // Paired 18 m arches frame normal bays. Over double-width axial
@@ -1027,16 +1055,16 @@ export function buildExpansionHalls(api) {
         // others. Each case backs onto the granite plinth.
         const water=slot===5;
         if(!water && slot%3!==1) continue;
-        const facing=siteYaw+(i%2?0:PI);
-        const spot=frame(p,facing).at(0,1.06), size=water?DISPENSER:SHELF;
+        const facing=siteYaw+(i%2?0:PI)+(major?PI/2:0), size=water?DISPENSER:SHELF;
+        const spot=frame(p,facing).at(0,major?2.38+size.depth/2:1.06);
         (water?dispensers:shelves).push(new THREE.Matrix4().makeRotationY(facing).setPosition(spot.x,0,spot.y));
         dark.place(spot,facing,size.width*1.34,1,size.depth*2.2);
         colliders.add(spot,facing,size.width,size.depth,0,size.height);
         stats[water?'dispensers':'shelves']++;
         continue;
       }
-      const yaw=siteYaw+(i%2?0:PI);
-      const center=frame(p,yaw).at(0,1.31);
+      const yaw=siteYaw+(i%2?0:PI)+(major?PI/2:0);
+      const center=frame(p,yaw).at(0,major?2.90:1.31);
       const pose=new THREE.Matrix4().makeRotationY(yaw).setPosition(center.x,0,center.y);
       stations.push(pose);
       dark.place(center,yaw,3.15,1,1.54);
@@ -1220,7 +1248,9 @@ export function buildExpansionHalls(api) {
       if(byGate()) continue;
       // Centre the suspended rings on rosettes, with smaller return
       // coffers filling the balance of each double-width aisle.
-      if(zone!=='fahd' && axial) {
+      if(zone==='abdullah' && axial && u>NAVE.from && u<NAVE.to) {
+        // The raised vault covers these bays.
+      } else if(zone!=='fahd' && axial) {
         if(alongU) {
           ceilingBay(u,Math.sign(v)*13.5,18,9);
           if(v>0) ceilingBay(u,0);
@@ -1245,28 +1275,39 @@ export function buildExpansionHalls(api) {
       }
       if(byGate(7.1)) continue;
       const stands=(i+j)%2===0;
+      // Blocks next to the nave stand clear of the wide pier plinths.
+      const beside=zone==='abdullah' && abs(v)===27 ? Math.sign(v)*.94 : 0;
       if(zone==='abdullah' && axial) {
         // Side rows line the nave, clear of the 14 m floor medallions.
         if(abs(u-207)>10 && abs(u-279)>10 && abs(u-351)>10)
-          prayerBlock(sitePoint(u,Math.sign(v)*13.1),yaw,7.04,14.3,false);
+          prayerBlock(sitePoint(u,Math.sign(v)*13.3),yaw,4.4,14.3,false);
       } else if(passage || zone==='abdullah' && abs(u-351)<10) {
         // Shallow rows leave a 7 m marble cross-aisle down the middle.
         for(const s of [-1,1]) {
-          const q=zone==='abdullah'?sitePoint(u+s*6.1,v):sitePoint(u,v+s*6.1);
-          prayerBlock(q,yaw,15.84,3.9,false);
+          const q=zone==='abdullah'?sitePoint(u+s*6.1,v+beside):sitePoint(u,v+s*6.1);
+          prayerBlock(q,yaw,beside?14.08:15.84,3.9,false);
         }
-      } else if(!axial && !clearRoutes(p,zone==='fahd'?10:9)) prayerBlock(p,yaw,15.84,14.3,stands);
+      } else if(!axial && !clearRoutes(p,zone==='fahd'?10:9)) prayerBlock(sitePoint(u,v+beside),yaw,beside?14.08:15.84,14.3,stands);
     }
     for(const u of [99,117,135,153,171,189,207,225,243,261,279,297,315,333,351,369]) {
       const p=sitePoint(u,0);
       if(!inside(p,4)) continue;
       const main=[207,279,351].includes(u);
-      fixture(p,main,false);
+      if(u>NAVE.from && u<NAVE.to) {
+        // Five large fittings hang on the axis, one in every other bay.
+        const spread=nave.lamps.includes(u)?22:15;
+        glow.place(p,siteYaw,spread,1,spread);
+        if(main) discs.place(p,siteYaw,14,1,14);
+      } else fixture(p,main,false);
       if(!main && u>=171 && (u-171)%36===0) discs.place(p,siteYaw,8,1,8);
     }
     // Continuous supply grilles line the nave and the three cross-aisles.
     for(let u=153;u<=369;u+=9) for(const s of [-1,1])
-      if(inside(sitePoint(u,s*8.7),3)) diffusers.place(sitePoint(u,s*8.7),siteYaw);
+      if(inside(sitePoint(u,s*10),3)) diffusers.place(sitePoint(u,s*10),siteYaw);
+    // Inlaid lines lead down the spine to the far arch and break at the medallions.
+    for(const [a,b] of [[183,199.7],[214.3,238.7],[247.3,271.7],[286.3,310.7],[319.3,343.7]])
+      for(const s of [-1,1]) borders.place(sitePoint((a+b)/2,s*2.2),siteYaw,b-a);
+    for(const s of [-1,1]) borders.place(sitePoint(270,s*8.6),siteYaw,174);
     for(const u of [207,279,351]) for(let v=-234;v<=90;v+=9) for(const s of [-1,1]) {
       const q=sitePoint(u+s*3.45,v);
       if(abs(v)>17 && inside(q,6)) diffusers.place(q,siteYaw+PI/2);
@@ -1280,16 +1321,17 @@ export function buildExpansionHalls(api) {
     }
   }
 
+  const joined=(...list)=>({matrices:list.flatMap(part=>part.matrices)});
   function finish() {
     structure();gates();wallCorners();bridgeMouths();furnish();courtLining();
     for(const assembly of [post,arches,coffer,hanging,tiers,rings,screens,doorways,courtside,portals,lamps,
-                           recessLamps,plinths,borders,footing,cornice,corners,upper,pools,stars,diffusers,dark,discs,glow,ceilingEdge,head,jamb]) assembly.emit(group);
+                           recessLamps,plinths,borders,footing,cornice,corners,upper,pools,stars,diffusers,dark,discs,glow,ceilingEdge,head,jamb,...nave.parts]) assembly.emit(group);
     racks(riwaq,'Riwaq • Zamzam stations','Zone 1 • four-barrel Zamzam cart',stations,group);
     racks(riwaq,'Riwaq • Quran shelves','Zone 1 • Quran shelves',shelves,group);
     racks(riwaq,'Riwaq • green mushaf rahals','Zone 1 • green mushaf rahals',greenStands,group);
     racks(riwaq,'Riwaq • burgundy mushaf rahals','Zone 1 • burgundy mushaf rahals',burgundyStands,group);
     racks(riwaq,'Riwaq • Zamzam dispensers','Zone 1 • Zamzam dispensers',dispensers,group);
-    architecture.add(group,marbleSheen(footprint,edge,post,tiers,rings,hanging));
+    architecture.add(group,marbleSheen(footprint,edge,joined(post,nave.piers),tiers,joined(rings,nave.heroes),hanging));
     return carpet.finish(architecture);
   }
   return {support,wall,finish,contains};

@@ -35,7 +35,7 @@ export const PRESETS = {
     wash: 0, room: .16, hallFill: [1.78, 1.60, 1.30], skyShare: .30,
     lamps: {flood: [.55, .02], crescent: [1, .28], emerald: [1, 0], strip: [.25, .62],
       dial: [.8, 0], script: [.9, 0], gold: [1, 0], ring: [.62, 0], uplight: [.5, 0],
-      lamp: [.22, .36], amber: [.62, .10], aviation: [.5, 1], cove: [.72, 0], step: [.55, 0], trace: [.40, 0], sign: [.85, .22], maqam: [1, 0], belt: [1, 0]}
+      lamp: [.22, .36], amber: [.62, .10], aviation: [.5, 1], cove: [.72, 0], oculus: [.9, .80], step: [.55, 0], trace: [.40, 0], sign: [.85, .22], maqam: [1, 0], belt: [1, 0]}
   },
   sunset: {
     zenith: rgb('#2d3561'), mid: rgb('#d96c4a'), horizon: rgb('#ffae5c'),
@@ -54,7 +54,7 @@ export const PRESETS = {
     wash: .8, room: .45, hallFill: [1.46, 1.14, .72], skyShare: .85,
     lamps: {flood: [.8, .16], crescent: [1, .62], emerald: [.8, .45], strip: [.1, .82],
       dial: [.6, .5], script: [.6, .6], gold: [1, .5], ring: [.3, .65], uplight: [.2, .72],
-      lamp: [.15, .72], amber: [.30, .62], aviation: [.5, 1], cove: [.9, 0], step: [.2, .7], trace: [.15, .6], sign: [.6, .62], maqam: [1, .5], belt: [1, .5]}
+      lamp: [.15, .72], amber: [.30, .62], aviation: [.5, 1], cove: [.9, 0], oculus: [.45, .72], step: [.2, .7], trace: [.15, .6], sign: [.6, .62], maqam: [1, .5], belt: [1, .5]}
   },
   night: {
     zenith: lifted('#03060f', 3), mid: lifted('#070d1c', 2.6), horizon: lifted('#0c162b', 2.2),
@@ -73,7 +73,7 @@ export const PRESETS = {
     wash: .62, room: 1, hallFill: [1.22, .84, .46], skyShare: .70,
     lamps: {flood: [0, 1], crescent: [.6, 1], emerald: [.06, 1], strip: [0, 1],
       dial: [0, 1], script: [0, 1], gold: [.7, 1], ring: [0, 1], uplight: [0, 1],
-      lamp: [.12, 1], amber: [.10, 1], aviation: [.5, 1], cove: [1, 0], step: [0, 1], trace: [0, 1], sign: [.35, .85], maqam: [1, 1], belt: [1, 1]}
+      lamp: [.12, 1], amber: [.10, 1], aviation: [.5, 1], cove: [1, 0], oculus: [.25, .62], step: [0, 1], trace: [0, 1], sign: [.35, .85], maqam: [1, 1], belt: [1, 1]}
   }
 };
 
@@ -433,6 +433,7 @@ function lampType({name, parent, material: m}) {
   if (parent?.name.startsWith('Maqam • ') && (color === 0xedb450 || color === 0xf0b84e)) return 'maqam';
   if (parent?.name === 'Hijr • brass lantern' && m.emissiveIntensity > 2) return 'lamp';
   if (m.name === 'Recessed gallery light') return 'cove';
+  if (m.name === 'Nave skylight') return 'oculus';
   if (name.startsWith('City • aviation')) return 'aviation';
   if (name.endsWith('recessed step lights')) return plain ? 'step' : undefined;
   const glowing = plain || m.emissiveIntensity > 0 && m.emissive?.r > .8 && !m.emissiveMap;
@@ -463,6 +464,8 @@ const EMISSION = {
   // Level is fixed at 1. The blink dial already follows the presets.
   aviation: ['vec3(2.1,.012,.010)', .60],
   cove: ['vec3(0.)', 0],
+  // The glazing pattern carries the light, whitest at the centre.
+  oculus: ['vec3(1.95,1.72,1.36) * diffuseColor.rgb', .012],
   step: ['vec3(2.5,1.52,.60)', .10],
   // Quiet lines and backlit boards stay legible and barely scatter.
   trace: ['vec3(1.15,.66,.24)', .02],
@@ -532,7 +535,10 @@ function roofPlan(roof) {
       (position.getX(k) - x0) / span * n, (position.getZ(k) - z0) / span * n));
     c.closePath();
   }
-  c.fill(); c.stroke();
+  // The nave opening is roofed by its own vault.
+  roof.userData.covered?.forEach(([x, z], i) => c[i ? 'lineTo' : 'moveTo']((x - x0) / span * n, (z - z0) / span * n));
+  c.closePath();
+  c.fill('nonzero'); c.stroke();
   const map = new THREE.CanvasTexture(canvas);
   map.name = 'Roof plan';
   map.flipY = false;
@@ -598,7 +604,7 @@ const shadowCasters = new Set([
   'Open octagonal minaret balconies', 'Ribbed cupolas and golden crescent finials',
   'Ablaq portals • upper lancets and screens', 'Historic white domes', 'Historic stone columns', 'Historic sandstone arches',
   'Inner gallery piers', 'Ground floor archways', 'Marble passage supports',
-  'Zone 1 • marble columns and luminous capitals', 'Zone 1 • carved pointed arches'
+  'Zone 1 • marble columns and luminous capitals', 'Zone 1 • monumental nave piers and luminous capitals', 'Zone 1 • carved pointed arches'
 ]);
 const dayOverlays = new Set(['Shaded piazza and entrance recesses',
   'Roof and lantern shadows', 'Piazza contact shadows']);

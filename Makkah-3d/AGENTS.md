@@ -10,7 +10,7 @@
 - `js/world.js` builds the courtyard and base world.
 - `js/kaaba.js` models the jacquard Kiswah with subtle wind cloth physics, Hijr Ismail, and Maqam Ibrahim.
 - `js/riwaq.js` builds the three-tier inner arcades, coffered ceilings, chandeliers, and Zamzam stations.
-- `js/minarets.js` builds the monumental gates and minarets and integrates the detailed expansion prayer halls from `js/halls.js`, which cover the whole outer footprint.
+- `js/minarets.js` builds the monumental gates and minarets and integrates the detailed expansion prayer halls from `js/halls.js`, which cover the whole outer footprint. `js/nave.js` adds the raised King Abdullah nave to them.
 - `js/fittings.js` holds the shared micro-details: Quran shelves, rahals, Zamzam dispensers, crowd stanchions and recessed uplights.
 - `js/gates.js` adds the gate name plaques, open bronze doors, engraved panels and facade lighting. `js/wayfinding.js` owns the bundled Arabic font, the inscription helper and the direction-board atlas. `js/piazza.js` lays the banded forecourt and its rails, bollards, site maps and mist.
 - `js/basin.js` builds the 360° ring of granite ridges, its own distance air and the hillside lamps. `js/life.js` holds the doves over the Kaaba and the forecourt.
@@ -243,6 +243,25 @@ The optimized version uses smaller relief maps, shared slab images and single OR
 | Second-floor Riwaq | 1910 / 2003 | 1155 / 1099 | 11.52 / 11.82 |
 | King Abdulaziz Gate | 1750 / 1846 | 1152 / 1096 | 11.83 / 12.13 |
 | Clock Tower | 1014 / 1098 | 713 / 700 | 8.11 / 8.35 |
+
+## v5.1 — Raised central nave
+
+**Completed.** The hall footprint, teleports, collisions on existing routes, walkable floors and the single cached shadow map are unchanged. The roof terraces and the outside of the building did not move.
+
+- **Vault** — `js/nave.js` covers ten 18 m bays, from 180 to 360 m along the north axis. `NAVE` holds the extent. The crown is at 22 m and the side bays stay at 17.1 m. It stands in the hollow storey under the first King Abdullah terrace, whose slab starts 23.3 m above the hall floor. `slab` cuts the opening in the `Outer passage roof`, and `naveHole` cuts the same one in the hall ceiling plate. `roof.userData.covered` keeps that area inside `roofPlan`, or the nave floor would lose its room light.
+- **Skylights** — One octagonal skylight per bay. They are lit panels, because the terraces lie above them. The material name `Nave skylight` selects the `oculus` lamp type.
+- **Piers and chandeliers** — Paired shafts replace the slender columns at 18 m east and west of the axis. Arches next to them are shortened to start at the pier face. Five three-tier chandeliers, about 12 m across, hang in every other bay and replace ten smaller fittings.
+- **Galleries** — An open gallery runs behind the piers on both sides, with its deck at 7.4 m. Every perimeter wall bay has a 1.5 m balcony at 10 m. None of them is walkable, because no stairs reach them. The decks along the nave have colliders for flying visitors.
+- **Floor** — The clear marble spine is 22.2 m wide instead of 19.2 m. Two inlaid lines lead to the far arch and stop at the medallions. The carpet blocks beside the nave are 14.08 m wide, to clear the pier plinths.
+- **Focal arches** — A great arch with a lit lunette closes each end of the vault. The far one frames the three doors of Al-Fath gate. Looking back, the near one frames the Kaaba.
+
+### v5.1 checks
+
+- In headless Chromium with SwiftShader, all 14 view transforms matched v5.0. There are 833 mesh records and 716 instanced batches, all with valid bounds and uploaded matrices. Only the hall batches, the roof slab with its opening and the roof shadow overlay changed.
+- The nave axis, both edges of the spine, both side aisles, the three cross-aisles, every gate passage, both sa’i lanes, the Hijr, tawaf and the Maqam ring were clear. The new piers and arch jambs stop the visitor. All 348 rahals stand on carpet, and the hall still has 286 carpet blocks.
+- Six further preset changes left texture, geometry and program counts unchanged. One light casts shadows, auto-update is off and the far plane is 2500 m. All exports ran, the full complex at 169 MB, with only the known normal-attribute warning.
+- Paired software timings at Night, three frames each, v5.0 then v5.1: hall 1095 / 1129 ms with 601 / 646 draw calls, and Mataf 1985 / 1867 ms with 1089 / 1134 draw calls. The time differences are within the noise of this machine. **60 FPS on a laptop GPU remains unverified.**
+- Key `7` looks steeply up, so it shows little of the floor or the far arch. The view was kept because the teleports are fixed.
 
 ## Blender export
 
