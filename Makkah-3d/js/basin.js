@@ -79,6 +79,12 @@ export function basinRelief(noise) {
     h += 25 * .46 * (smooth(.30, .74, bench) - bench) * rough;
     // Broken blocks and buttresses at the scale of a few cells.
     h += rough * (17 * (ridged(x - 90, z + 40, 64, 2, 1) - .38) + 7 * (noise(x / 17, z / 17 + 3) - .5));
+    // Upright joints split the faces into ribs, in two widths.
+    const rib = .65 * abs(2 * noise(across * 3.3 + 21, along * .8) - 1) + .35 * abs(2 * noise(across * 7.9 + 5, along * 1.3) - 1);
+    h += 17 * (rib - .40) * rough * smooth(24, 90, h);
+    // Below them, scree gathers in fans at an even slope.
+    const fan = noise(across * 1.15 + 63, 4.2);
+    h += 15 * fan * fan * exp(-(((h - 24) / 19) ** 2)) * smooth(0, .12, body);
     return max(0, h);
   };
 }
@@ -154,6 +160,15 @@ export function buildBasin(terrain, root, rock) {
         float grain = texture2D(map, strata.zy / 71.).g * rockSide.x + texture2D(map, strata.xz / 71.).g * rockSide.y
           + texture2D(map, strata.xy / 71.).g * rockSide.z;
         float broadRock = texture2D(map, mat2(.76, .65, -.65, .76) * vMapUv * .231 + .41).g;
+        // Upright strata: the same rock, drawn out along the fall line in two
+        // octaves, and only on faces too steep to hold dust.
+        float cliff = rockSide.x + rockSide.z;
+        vec2 fall = rockSide.x > rockSide.z ? strata.zy : strata.xy;
+        float upright = .62 * texture2D(map, fall * vec2(1., .13) / 47. + .17).g + .38 * texture2D(map, fall * vec2(1., .20) / 17. + .63).g;
+        diffuseColor.rgb *= mix(1., clamp(.30 + 1.50 * upright, .45, 1.35), .8 * smoothstep(.45, .85, cliff));
+        // Pale scree dust settles on the gentle slopes at the foot.
+        float scree = smoothstep(.55, .92, rockSide.y) * smoothstep(4., 16., vRange.y) * (1. - smoothstep(48., 118., vRange.y));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.42,.335,.25) * (.72 + .6 * broadRock), .42 * scree);
         // Joints deepen, worn faces lift. The mean stays near the vertex tone.
         diffuseColor.rgb *= clamp(.47 + 2.2 * (grain - .47) + 1.0 * (broadRock - .47), .09, 1.0);`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
@@ -169,6 +184,9 @@ export function buildBasin(terrain, root, rock) {
         float air = 1. - exp(-pow(max(0., reach - ridgeAir.x) / ridgeAir.y, 1.3));
         float basin = exp(-max(0., vRange.y) / 85.) * smoothstep(620., 1500., reach);
         air = mix(air, 1., .46 * basin);
+        // A thin inversion layer lies part way up, between the two ranges.
+        float shelf = (vRange.y - 118.) / 40.;
+        air = mix(air, 1., .20 * exp(-shelf * shelf) * smoothstep(1150., 1750., reach));
         air = mix(air, 1., smoothstep(2080., 2430., reach));
         // Street light spills a little way up the lowest slopes.
         gl_FragColor.rgb += diffuseColor.rgb * townLight * vec3(.115,.070,.032) * exp(-max(0., vRange.y) / 62.) * step(.3, townLight);
@@ -214,6 +232,25 @@ function hillsideLights(terrain) {
             warm < .62 ? [1, .74, .42] : warm < .9 ? [1, .92, .78] : [.72, .95, .86], .34 + .60 * random() ** 3);
         }
       }
+    }
+  }
+  // The ring road follows the foot of the hills in long bends, wherever the
+  // slope starts close enough to the valley floor.
+  const foot = a => {
+    for (let r = 730; r < 1080; r += 6) if (terrain.height(r * sin(a), -r * cos(a)) > 9) return r;
+    return 0;
+  };
+  const N = 1400, radius = Float32Array.from({length: N}, (_, i) => foot(i / N * TAU));
+  for (let i = 0; i < N; i++) {
+    let sum = 0, n = 0;
+    for (let k = -14; k <= 14; k++) { const r = radius[(i + k + N) % N]; if (r) { sum += r; n++; } }
+    if (n < 24) continue;
+    const a = i / N * TAU, mean = sum / n, near = terrain.noise(7 * sin(a) + 40, 7 * cos(a));
+    if (near < .30) continue;
+    // Two carriageways, white towards the visitor and amber away.
+    for (const [offset, rgb] of [[-5, [1, .86, .64]], [6, [1, .58, .24]]]) {
+      const r = mean + offset, x = r * sin(a), z = -r * cos(a);
+      points.push(x, max(terrain.height(x, z), 0) + 7, z); looks.push(...rgb, .72 + .22 * random());
     }
   }
   const geometry = new THREE.BufferGeometry();

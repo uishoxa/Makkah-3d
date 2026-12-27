@@ -4,6 +4,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
 import { dials } from './dials.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 export const daylight = new THREE.Vector3(-.73, .94, -.96).normalize();
@@ -27,14 +28,14 @@ export const PRESETS = {
     fog: rgb('#dfdfd9'), fogNear: 380, fogFar: 2400,
     key: rgb('#fff4de'), keyLevel: 2.9,
     fillSky: rgb('#b9d7ff'), fillGround: rgb('#d6ccb8'), fillLevel: .75, flood: 0,
-    exposure: .96, bloom: [1.35, .16, .35],
-    vignette: .14, curve: .07,
-    shade: new THREE.Color(1, 1, 1), light: new THREE.Color(1.015, 1, .975),
+    exposure: .96, bloom: [1.40, .15, .35],
+    lift: new THREE.Color(0, 0, .0010), gamma: new THREE.Color(1, 1, 1.012), gain: new THREE.Color(1.018, 1.002, .978),
+    saturation: 1.05, vignette: .15, curve: .08,
     haloSprites: .35, bounce: .34, bounceTint: rgb('#ffdfae'), windows: .06, beacon: 0, haze: .55, veil: .46, aviation: .06, mist: .05, shaft: .62, beam: .60, beamTint: new THREE.Color(1, .90, .68),
-    ridgeAir: [720, 2700], hillside: 0, flock: new THREE.Color(.34, .33, .31),
+    clock: 12.18, skyBeam: 0, ridgeAir: [720, 2700], hillside: 0, flock: new THREE.Color(.34, .33, .31),
     wash: 0, room: .16, hallFill: [1.78, 1.60, 1.30], skyShare: .30,
-    lamps: {flood: [.55, .02], crescent: [1, .28], emerald: [1, 0], strip: [.25, .62],
-      dial: [.8, 0], script: [.9, 0], gold: [1, 0], ring: [.62, 0], uplight: [.5, 0],
+    lamps: {flood: [.55, .02], crescent: [1, .06], emerald: [1, 0], strip: [.25, .62],
+      dial: [1, 0], script: [1, 0], media: [1, .10], prayer: [1, .10], hand: [1, 0], gild: [1, 0], helipad: [.8, 0], gold: [1, 0], ring: [.62, 0], uplight: [.5, 0],
       lamp: [.22, .36], amber: [.62, .10], aviation: [.5, 1], cove: [.72, 0], oculus: [.30, .92], globe: [.35, .40], filigree: [.60, .30], step: [.55, 0], trace: [.40, 0], sign: [.85, .22], maqam: [1, 0], belt: [1, 0]}
   },
   sunset: {
@@ -46,33 +47,33 @@ export const PRESETS = {
     fog: rgb('#d6946b'), fogNear: 300, fogFar: 2100,
     key: rgb('#ff8b3d'), keyLevel: 2.6,
     fillSky: rgb('#6875a8'), fillGround: rgb('#a86a42'), fillLevel: .55, flood: 0,
-    exposure: 1.04, bloom: [1.15, .30, .48],
-    vignette: .17, curve: .09,
-    shade: new THREE.Color(.92, .97, 1.13), light: new THREE.Color(1.04, 1.04, .88),
+    exposure: 1.04, bloom: [1.18, .29, .48],
+    lift: new THREE.Color(.0026, .0008, .0064), gamma: new THREE.Color(.99, .985, 1.03), gain: new THREE.Color(1.035, 1.02, .93),
+    saturation: 1.0, vignette: .18, curve: .08,
     haloSprites: .75, bounce: .95, bounceTint: rgb('#ffab57'), windows: .72, beacon: .45, haze: .75, veil: .52, aviation: .55, mist: 0, shaft: .80, beam: .90, beamTint: new THREE.Color(1, .55, .22),
-    ridgeAir: [560, 1900], hillside: .30, flock: new THREE.Color(.42, .27, .17),
+    clock: 18.62, skyBeam: .10, ridgeAir: [560, 1900], hillside: .30, flock: new THREE.Color(.42, .27, .17),
     wash: .8, room: .45, hallFill: [1.46, 1.14, .72], skyShare: .85,
-    lamps: {flood: [.8, .16], crescent: [1, .62], emerald: [.8, .45], strip: [.1, .82],
-      dial: [.6, .5], script: [.6, .6], gold: [1, .5], ring: [.3, .65], uplight: [.2, .72],
+    lamps: {flood: [.8, .16], crescent: [1, .34], emerald: [.9, .30], strip: [.1, .82],
+      dial: [.80, .34], script: [.75, .42], media: [.6, .55], prayer: [.8, .55], hand: [.9, .30], gild: [1, .35], helipad: [.6, .5], gold: [1, .5], ring: [.3, .65], uplight: [.2, .72],
       lamp: [.15, .72], amber: [.30, .62], aviation: [.5, 1], cove: [.9, 0], oculus: [.22, .84], globe: [.2, .8], filigree: [.35, .75], step: [.2, .7], trace: [.15, .6], sign: [.6, .62], maqam: [1, .5], belt: [1, .5]}
   },
   night: {
     zenith: lifted('#03060f', 3), mid: lifted('#070d1c', 2.6), horizon: lifted('#0c162b', 2.2),
     airDensity: 5, midBand: [.05, .55],
-    halo: new THREE.Color(.56, .70, 1), haloLobes: [.010, .16, 2.4],
+    halo: new THREE.Color(.56, .70, 1), haloLobes: [.010, .19, 3.1],
     cloud: rgb('#000000'), cloudCover: 0,
     cityGlow: new THREE.Color(.085, .058, .036), stars: 1,
     fog: lifted('#0a1120', 2.2), fogNear: 420, fogFar: 2500,
     key: rgb('#8fb2ff'), keyLevel: .48,
     fillSky: rgb('#1d2d52'), fillGround: rgb('#2c241b'), fillLevel: .35, flood: 9400,
-    exposure: 1.16, bloom: [1.02, .48, .60],
-    vignette: .20, curve: .12,
-    shade: new THREE.Color(.94, .98, 1.06), light: new THREE.Color(1.03, 1, .96),
+    exposure: 1.16, bloom: [1.04, .46, .57],
+    lift: new THREE.Color(.0003, .0002, .0012), gamma: new THREE.Color(.965, .965, 1.02), gain: new THREE.Color(1.045, 1.0, .945),
+    saturation: 1.12, vignette: .20, curve: .13,
     haloSprites: 1, bounce: 1.25, bounceTint: rgb('#ffbd62'), windows: 1, beacon: 1, haze: .50, veil: .44, aviation: 1, mist: 0, shaft: 0, beam: .44, beamTint: new THREE.Color(.42, .60, 1),
-    ridgeAir: [700, 2500], hillside: 1, flock: new THREE.Color(.60, .43, .24),
+    clock: .17, skyBeam: 1, ridgeAir: [700, 2500], hillside: 1, flock: new THREE.Color(.60, .43, .24),
     wash: .62, room: 1, hallFill: [1.22, .84, .46], skyShare: .70,
-    lamps: {flood: [0, 1], crescent: [.6, 1], emerald: [.06, 1], strip: [0, 1],
-      dial: [0, 1], script: [0, 1], gold: [.7, 1], ring: [0, 1], uplight: [0, 1],
+    lamps: {flood: [0, 1], crescent: [.8, .62], emerald: [.5, 1], strip: [0, 1],
+      dial: [.12, 1], script: [.10, 1], media: [.10, 1], prayer: [.3, 1], hand: [.2, 1], gild: [1, 1], helipad: [.1, 1], gold: [.7, 1], ring: [0, 1], uplight: [0, 1],
       lamp: [.12, 1], amber: [.10, 1], aviation: [.5, 1], cove: [1, 0], oculus: [.12, .60], globe: [.1, 1], filigree: [.25, 1], step: [0, 1], trace: [0, 1], sign: [.35, .85], maqam: [1, 1], belt: [1, 1]}
   }
 };
@@ -210,6 +211,19 @@ function addSky(scene, sunDirection, phase, cityDirection) {
         // A broad aerosol lobe thickens near the horizon. The tight lobe is
         // the corona, and only the disc itself carries a bloom weight.
         float disc = smoothstep(.99990,.99998,mu);
+        #ifndef COURTYARD_PROBE
+          if (phase == 3) {
+            // A slim crescent lies on its back, as it does at this latitude.
+            // The rest of its disc shows faint earthshine.
+            vec3 across = normalize(cross(vec3(0.,1.,0.), sunDir));
+            vec2 q = vec2(dot(d, across), dot(d, cross(sunDir, across))) / .0118;
+            float soft = max(.035, 1.4 * fwidth(q.x));
+            float whole = (1. - smoothstep(1. - soft, 1. + soft, length(q))) * step(0., mu);
+            float dark = 1. - smoothstep(1. - soft, 1. + soft, length((q - vec2(.24,.40)) / .98));
+            disc = whole * (1. - dark);
+            sky += haloColor * whole * (.012 + .020 * noise(q * 2.7 + 5.)) * (1. - disc);
+          }
+        #endif
         sky += haloColor * (haloLobes.x * mie(mu,.70) * (.55 + .9 * air)
                           + haloLobes.y * mie(mu,.965) + haloLobes.z * disc);
         gl_FragColor = vec4(sky, 1. - .035 * disc);
@@ -246,10 +260,10 @@ function addStars(scene, sky, renderer) {
   const level = {value: 0}, pixels = {value: 1};
   const stars = new THREE.Points(geometry, new THREE.ShaderMaterial({
     name: 'Makkah stars', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: {level, pixels, cityDir: sky.uniforms.cityDir, sunDir: sky.uniforms.sunDir},
+    uniforms: {level, pixels, time: dials.time, cityDir: sky.uniforms.cityDir, sunDir: sky.uniforms.sunDir},
     vertexShader: /* glsl */`
       attribute vec4 look;
-      uniform float level, pixels;
+      uniform float level, pixels, time;
       uniform vec3 sunDir;
       varying vec3 tint;
       ${cityLight}
@@ -259,6 +273,11 @@ function addStars(scene, sky, renderer) {
         gl_PointSize = pixels * (1.35 + 1.5 * look.a);
         float clear = smoothstep(.07,.36,position.y) * (1. - smoothstep(.02,.16,cityHaze(position)));
         clear *= 1. - smoothstep(.9985,.9996,dot(position,sunDir));
+        // Scintillation: two unrelated beats per star, stronger low down where
+        // the light crosses more air. The clock stands still in calm mode.
+        float seed = fract(dot(position, vec3(127.1,311.7,74.7)));
+        float flicker = sin(time * (1.1 + 2.3 * seed) + 40. * seed) * sin(time * (.47 + 1.3 * fract(seed * 7.3)) + 91. * seed);
+        clear *= 1. + mix(.52, .20, smoothstep(.10,.75,position.y)) * flicker;
         tint = look.rgb * (.10 + 1.25 * look.a) * clear * level;
       }`,
     fragmentShader: /* glsl */`
@@ -412,6 +431,12 @@ export function groundStone(root, names, floors, ledges) {
 // These are distinct material batches in the existing instanced assemblies.
 // Only tag luminous parts. In particular the marble, mirrored floor, metal
 // fittings and daylight sky must never seed the blur, even at HDR peaks.
+const CROWN = {
+  'Clock dial': 'dial', 'Clock marker': 'hand', 'Clock hand': 'hand', 'Crown calligraphy': 'script',
+  'Crown media band': 'media', 'Crown prayer lights': 'prayer', 'Crown jewel glass': 'emerald',
+  'Crown crescent mosaic': 'crescent', 'Crown lantern glow': 'lamp', 'Crown gold leaf': 'gild',
+  'Crown gold mosaic': 'gild', 'Crown stone': 'gild', 'Helipad marking': 'helipad'
+};
 function lampType({name, parent, material: m}) {
   if (!m?.color || m.transparent) return;
   const color = m.color.getHex(), plain = m.isMeshBasicMaterial && !m.map;
@@ -419,12 +444,7 @@ function lampType({name, parent, material: m}) {
   if (m.name === 'Gallery ledge light') return 'trace';
   if (m.name === 'Amber lantern glass') return 'amber';
   if (name.includes('recessed uplights')) return m.isMeshBasicMaterial ? 'uplight' : undefined;
-  if (name.startsWith('Royal Clock Tower')) {
-    if (name.endsWith('clock dial')) return 'dial';
-    if (name.endsWith('Allah calligraphy')) return 'script';
-    if (name.endsWith('golden crescent')) return 'crescent';
-    if (color === 0x115c93 || color === 0xeafffd) return 'emerald';
-  }
+  if (CROWN[m.name]) return CROWN[m.name];
   if (name === 'Ribbed cupolas and golden crescent finials' && color === 0xffc352) return 'gold';
   if (name === 'Open octagonal minaret balconies' && plain) return 'ring';
   if (name === 'Twin floodlight masts' && plain) return 'flood';
@@ -451,12 +471,18 @@ function lampType({name, parent, material: m}) {
 // need a smaller scattered fraction than pin lights to look equally strong.
 const EMISSION = {
   flood: ['vec3(13.5,12.0,9.0)', .66],
-  crescent: ['vec3(6.2,3.0,.42)', .32],
-  emerald: ['vec3(.012,4.2,1.15)', .045],
+  // The crown's shaders in js/clocktower.js declare these radiances, since
+  // they follow the mosaic, the diodes and the panes of the jewel.
+  crescent: ['crescentGlow', .24],
+  emerald: ['jewelGlow', .055],
+  media: ['ledGlow', .030],
+  prayer: ['ledGlow', .11],
+  hand: ['handGlow', .020],
+  gild: ['gildGlow', 0],
+  helipad: ['vec3(1.45,1.6,1.4)', .03],
   strip: ['vec3(.02,4.1,1.05)', .13],
-  dial: ['max(2.05 * diffuseColor.rgb - .22, vec3(0.))', .030],
-  script: [`mix(.055 * diffuseColor.rgb, vec3(4.1,1.75,.16),
-    smoothstep(.06,.34,diffuseColor.r - diffuseColor.b) * (1. - smoothstep(.19,.48,diffuseColor.b)))`, .065],
+  dial: ['ledGlow', .030],
+  script: ['ledGlow', .050],
   gold: ['vec3(3.9,1.72,.22)', .30],
   ring: ['vec3(3.3,1.95,.72)', .16],
   uplight: ['vec3(3.6,1.95,.75)', .20],
@@ -602,6 +628,53 @@ function roomLight(scene) {
   return {level, hall: hall.value};
 }
 
+// Lens and grade in one full-screen pass: gain, gamma and lift, an S-curve,
+// saturation, a vignette, and a colour fringe at the extreme edges only.
+function cinemaPass() {
+  return {
+    name: 'Cinema Pass',
+    uniforms: {
+      tDiffuse: {value: null}, fringe: {value: .0004},
+      lift: {value: new THREE.Color()}, gamma: {value: new THREE.Color(1, 1, 1)}, gain: {value: new THREE.Color(1, 1, 1)},
+      saturation: {value: 1}, curve: {value: 0}, vignette: {value: 0}
+    },
+    vertexShader: /* glsl */`
+      varying vec2 vUv;
+      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+    fragmentShader: /* glsl */`
+      varying vec2 vUv;
+      uniform sampler2D tDiffuse;
+      uniform vec3 lift, gamma, gain;
+      uniform float fringe, saturation, curve, vignette;
+      void main() {
+        vec2 lens = vUv - .5;
+        float rim = 2. * dot(lens, lens);   // 0 in the middle, 1 in the corners
+        vec4 frame = texture2D(tDiffuse, vUv);
+        vec3 c = frame.rgb;
+        float spread = smoothstep(.58, 1., rim);
+        if (spread > 0.) {
+          vec2 shift = normalize(lens) * fringe * spread;
+          c.r = texture2D(tDiffuse, vUv + shift).r;
+          c.b = texture2D(tDiffuse, vUv - shift).b;
+        }
+        c = pow(max(c * gain, vec3(0.)), 1. / gamma);
+        float tone = dot(c, vec3(.2126, .7152, .0722));
+        c += lift * (1. - smoothstep(0., .32, tone));
+        // S-curve about middle grey in a bounded log-like space. Black and
+        // the HDR peaks stay fixed, only the slope through the mids rises.
+        vec3 x = c / (c + .18);
+        x += curve * 4. * x * (1. - x) * (x - .5);
+        c = .18 * x / max(vec3(1e-4), 1. - x);
+        tone = dot(c, vec3(.2126, .7152, .0722));
+        // Pale stone keeps its neutrality. Colour that is there gets richer.
+        float chroma = (max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b))) / (max(c.r, max(c.g, c.b)) + 1e-4);
+        c = max(vec3(0.), mix(vec3(tone), c, 1. + (saturation - 1.) * smoothstep(.10, .55, chroma)));
+        c *= 1. - vignette * smoothstep(.18, 1., rim);
+        gl_FragColor = vec4(c, frame.a);
+      }`
+  };
+}
+
 const shadowCasters = new Set([
   'Continuous gallery decks', 'Marble piers and capitals', 'Pointed arches and carved spandrels',
   'Outer passage roof', 'Gallery roof outside the Mataf', 'Grey marble perimeter bays',
@@ -699,38 +772,17 @@ export function createAtmosphere(scene, renderer, camera) {
     float v = luminance(texel.rgb);
     texel.rgb *= clamp(1. - texel.a, 0., 1.);`);
   const output = new OutputPass();
-  // Grade inside the output pass. It already reads every pixel once, so the
-  // vignette, curve and colour balance need no additional full-screen pass.
-  const grade = {
-    gradeVignette: {value: 0}, gradeCurve: {value: 0},
-    gradeShade: {value: new THREE.Color()}, gradeLight: {value: new THREE.Color()}
-  };
-  Object.assign(output.uniforms, grade);
-  output.material.fragmentShader = output.material.fragmentShader
-    .replace('void main() {', `
-      uniform float gradeVignette, gradeCurve;
-      uniform vec3 gradeShade, gradeLight;
-      vec3 colourGrade(vec3 c, vec2 uv) {
-        c = max(c, vec3(0.));
-        // S-curve about middle grey in a bounded log-like space. Black and
-        // the HDR peaks stay fixed, only the slope through the mids rises.
-        vec3 x = c / (c + .18);
-        x += gradeCurve * 4. * x * (1. - x) * (x - .5);
-        c = .18 * x / max(vec3(1e-4), 1. - x);
-        float tone = dot(c, vec3(.2126,.7152,.0722));
-        c *= mix(gradeShade, gradeLight, smoothstep(.02,.55,tone));
-        vec2 edge = uv - .5;
-        return c * (1. - gradeVignette * smoothstep(.18,1.,2. * dot(edge,edge)));
-      }
-      void main() {`)
-    .replace('// tone mapping', `gl_FragColor = vec4(colourGrade(gl_FragColor.rgb, vUv), 1.);
-      // tone mapping`)
-    // Half a code value of ordered noise hides banding in the night sky.
-    .replace(/}\s*$/, `
+  // The Cinema Pass works on linear HDR light, ahead of the ACES curve. When
+  // it is off the composer skips it, and the frame is the ungraded one.
+  const cinema = new ShaderPass(cinemaPass()), grade = cinema.uniforms;
+  // The dither belongs after tone mapping, where the image drops to eight
+  // bits, and stays on for both looks: half a code value of ordered noise.
+  output.material.fragmentShader = output.material.fragmentShader.replace(/}\s*$/, `
       gl_FragColor.rgb += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715)))) - .5) / 255.;
     }`);
   composer.addPass(renderPass);
   composer.addPass(bloom);
+  composer.addPass(cinema);
   composer.addPass(output);
   composer.addPass(new FXAAPass()); // edge filtering in display space
 
@@ -753,12 +805,12 @@ export function createAtmosphere(scene, renderer, camera) {
     ['fillSky', fill.color], ['fillGround', fill.groundColor], ['fillLevel', fill, 'intensity'],
     ...floods.map(light => ['flood', light, 'intensity']),
     ['exposure', renderer, 'toneMappingExposure'], ['bloom', bloomDials],
-    ['vignette', grade.gradeVignette, 'value'], ['curve', grade.gradeCurve, 'value'],
-    ['shade', grade.gradeShade.value], ['light', grade.gradeLight.value],
+    ['vignette', grade.vignette, 'value'], ['curve', grade.curve, 'value'], ['saturation', grade.saturation, 'value'],
+    ['lift', grade.lift.value], ['gamma', grade.gamma.value], ['gain', grade.gain.value],
     ['room', room.level, 'value'], ['hallFill', room.hall], ['skyShare', skyShare, 'value'], ['haloSprites', live, 'sprites'], ['bounce', live, 'bounce'],
     ...[...bounces.keys()].map(material => ['bounceTint', material.color]),
     ['windows', dials.windows, 'value'], ['beacon', dials.beacon, 'value'], ['haze', dials.haze, 'value'],
-    ['veil', dials.veil, 'value'], ['aviation', dials.aviation, 'value'], ['mist', dials.mist, 'value'], ['shaft', dials.shaft, 'value'], ['beam', dials.beam, 'value'], ['beamTint', dials.beamTint.value], ['hillside', dials.hillside, 'value'],
+    ['veil', dials.veil, 'value'], ['aviation', dials.aviation, 'value'], ['mist', dials.mist, 'value'], ['shaft', dials.shaft, 'value'], ['beam', dials.beam, 'value'], ['beamTint', dials.beamTint.value], ['hillside', dials.hillside, 'value'], ['skyBeam', dials.skyBeam, 'value'],
     ['ridgeAir', dials.ridgeAir.value], ['flock', dials.flock.value], ['wash', live, 'wash'],
     ...Object.entries(lamps).map(([type, level]) => ['lamps.' + type, level])
   ], PRESETS);
@@ -782,6 +834,8 @@ export function createAtmosphere(scene, renderer, camera) {
     phase.value = value;
     direction.copy(daylight);
     if (dusk) direction.set(.41, .37, .91).normalize();
+    dials.sun.value.copy(direction);
+    dials.clock.value = PRESETS[PHASES[value]].clock;
     mixer.start(value, instant, bake);
     settle();
     sun.position.copy(direction).multiplyScalar(dusk ? 820 : 225);
@@ -802,6 +856,7 @@ export function createAtmosphere(scene, renderer, camera) {
   buttons.forEach(button => button.addEventListener('click', () => setMode(Number(button.dataset.light))));
   window.addEventListener('keydown', event => {
     if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (event.code === 'KeyV') cinema.enabled = !cinema.enabled;
     if (/^(Digit|Numpad)[123]$/.test(event.code)) setMode(Number(event.code.at(-1)));
   });
   setMode(1, true);
@@ -810,6 +865,7 @@ export function createAtmosphere(scene, renderer, camera) {
   return {
     get mode() { return phase.value; },
     composer,
+    cinema,
     // Planar mirrors that refresh ahead of the main pass.
     mirrors,
     setMode,

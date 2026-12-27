@@ -5,14 +5,13 @@ import { configure, surface, metal } from './textures.js';
 import { finishInstances } from './instances.js';
 import { basinRelief, buildBasin, FOOT } from './basin.js';
 import { buildForecourt, openPavement } from './piazza.js';
+import { buildCrown, clockHands, crownBeacons, crownFinishes, skyBeams } from './clocktower.js';
 import { uplightBezel, uplightFinishes, uplightLens, uplightWash, UPLIGHTS, WASH_OFFSET } from './fittings.js';
 
 const { PI, sin, cos, abs, floor, hypot, max, min } = Math;
 const TAU = PI * 2;
 const UP = new THREE.Vector3(0, 1, 0);
 const AZIZ = 'King Abdulaziz';
-const CLOCK_HEIGHT = 601;
-const CLOCK_CENTER = 447;
 // The outer plan spans about 98 px per 200 m. The main shaft is roughly
 // 168 px from the Kaaba along the south axis. All lengths here are metres.
 const ABRAJ_RADIUS = 168 * 200 / 98;
@@ -48,55 +47,6 @@ function lettering(ctx, text, x, y, width, height) {
   ctx.restore();
 }
 
-function dialMap() {
-  return paint(2048, 2048, ctx => {
-    ctx.translate(1024, 1024);
-    function ring(r, width, color) {
-      ctx.lineWidth = width;
-      ctx.strokeStyle = color;
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, TAU);
-      ctx.stroke();
-    }
-    const dial = ctx.createRadialGradient(0,0,86,0,0,1010);
-    dial.addColorStop(0, '#fffef4');
-    dial.addColorStop(.63, '#fffced');
-    dial.addColorStop(1, '#cecbb2');
-    ctx.fillStyle = dial;
-    ctx.fillRect(-1024,-1024,2048,2048);
-    for (const r of [1006, 969, 899, 608, 576, 416, 176]) ring(r, 9, '#b38b46');
-    for (const r of [987, 889, 593]) ring(r, 6, '#333831');
-    const roman = ['XII','I','II','III','IV','V','VI','VII','VIII','IX','X','XI'];
-    const numbers = ['١٢','١','٢','٣','٤','٥','٦','٧','٨','٩','١٠','١١'];
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    for (let i=0;i<60;i++) {
-      ctx.fillStyle = '#242a27';
-      if (i%5===0) {
-        ctx.fillRect(-15,-966,30,65);
-        ctx.font='bold 233px "Times New Roman", serif';
-        ctx.fillText(roman[i/5],0,-729,340);
-        ctx.font='bold 115px "Noto Naskh Arabic", serif';
-        ctx.fillStyle='#715227';
-        ctx.fillText(numbers[i/5],0,-496,160);
-      } else ctx.fillRect(-7,-960,14,44);
-      ctx.rotate(TAU/60);
-    }
-    for (let i=0;i<32;i++) {
-      ctx.rotate(PI/16);
-      ctx.lineWidth=3;
-      ctx.strokeStyle='#c9b77f';
-      ctx.beginPath();
-      ctx.moveTo(0,80);
-      ctx.quadraticCurveTo(94,242,0,412);
-      ctx.quadraticCurveTo(-94,242,0,80);
-      ctx.stroke();
-    }
-  });
-}
-
-// One pane texture repeats at a constant architectural scale. Individual
-// window recesses, spandrels and mullions stay sharp at the podium.
 function glazingMap(urban) {
   const random = generator(urban ? 301 : 109);
   return paint(1024, 1024, ctx => {
@@ -181,6 +131,16 @@ const roomGLSL=/* glsl */`
     room=mix(room,lamp*vec3(.52,.42,.32)*folds*(.45+.5*at.y),drape);
     vec3 mean=vec3(.42,.31,.19);
     return mix(mean*.47*roomLevel,room*occupied,detail);
+  }
+  // Rooms are let in blocks. Some wings glow warm, some neutral or cool, and
+  // some stand dark, in patches a few bays wide and several floors high.
+  vec3 hotelBlock(vec2 grid, float face) {
+    float shelf=floor(grid.y/7.+roomHash(vec2(floor(grid.x/5.),face))*.8);
+    vec2 patch_=vec2(floor(grid.x/5.),shelf)+face*13.;
+    float let_=roomHash(patch_+2.7),mood=roomHash(patch_+31.);
+    float level=let_<.24?.10:let_<.52?.62:let_<.86?1.12:1.65;
+    vec3 hue_=mood<.58?vec3(1.08,.92,.72):mood<.82?vec3(1.,1.,.96):vec3(.74,.94,1.22);
+    return hue_*level;
   }`;
 function litGlass(mat,body,key) {
   const compile=mat.onBeforeCompile, program=mat.customProgramCacheKey()+'-rooms-'+key;
@@ -207,34 +167,6 @@ function finishes(scene) {
     if (!envMap && node.material?.envMap) envMap = node.material.envMap;
   });
   const standard = (color, options={}) => new THREE.MeshStandardMaterial({color,roughness:.67,...options});
-  const enamel = paint(512,512,ctx=>{
-    ctx.fillStyle='#075858';
-    ctx.fillRect(0,0,512,512);
-    for(let i=0;i<=8;i++) for(let j=0;j<=8;j++) {
-      ctx.save();
-      ctx.translate(i*64,j*64);
-      ctx.strokeStyle='#58a295';
-      ctx.lineWidth=3;
-      ctx.strokeRect(-21,-21,42,42);
-      ctx.rotate(PI/4);
-      ctx.strokeStyle='#c1a262';
-      ctx.strokeRect(-19,-19,38,38);
-      ctx.restore();
-    }
-  },true);
-  const script=paint(1024,512,ctx=>{
-    ctx.fillStyle='#fff5da';
-    ctx.fillRect(0,0,1024,512);
-    ctx.fillStyle='#422c15';
-    lettering(ctx,'اللَّهُ',512,287,502,389);
-    const gilt=ctx.createLinearGradient(0,74,0,466);
-    gilt.addColorStop(0,'#91611a');
-    gilt.addColorStop(.45,'#f0bb49');
-    gilt.addColorStop(1,'#995506');
-    ctx.fillStyle=gilt;
-    lettering(ctx,'اللَّهُ',508,281,502,389);
-  });
-  const dial=dialMap();
   return {
     sand:standard(0xdbbc97), light:standard(0xf2debf), ochre:standard(0xb48964),
     granite:standard(0x584a48), bronze:standard(0x916846,metal(.36,.86)),
@@ -248,7 +180,6 @@ function finishes(scene) {
         *step(.16,paneAt.y)*step(abs(paneNormal.y),.5)*(1.-.75*step(abs(paneAt.x-.5),.018));`,'pane'),
     archGlass:standard(0x196078,{roughness:.14,metalness:0,envMap,envMapIntensity:.74}),
     gold:standard(0xffc657,metal(.245,.97,1.15)),
-    jewel:standard(0xeafffd,{map:enamel,roughness:.31,metalness:.35,envMap,envMapIntensity:.39}),
     warm:new THREE.MeshBasicMaterial({color:0xffdf97,toneMapped:false}),
     // One pane per sixth of the drum: a pale core that deepens to the ribs.
     amber:new THREE.MeshBasicMaterial({name:'Amber lantern glass',toneMapped:false,map:paint(384,128,(ctx,w,h)=>{
@@ -268,8 +199,6 @@ function finishes(scene) {
       ctx.fillStyle=shade;ctx.fillRect(0,0,w,h);
     },true)}),
     cage:standard(0x4a3322,metal(.42,.80)),
-    clock:standard(0xffffff,{map:dial,emissiveMap:dial,emissive:0xfff1d2,emissiveIntensity:.34}),
-    calligraphy:standard(0xffffff,{map:script,emissiveMap:script,emissive:0xfff1d2,emissiveIntensity:.12,metalness:.24,envMap,roughness:.36}),
     urban:litGlass(standard(0xffffff,{map:glazingMap(true),roughness:.81}),`
       vec2 cityGrid=vMapUv*8.;
       vec2 cityAt=fract(cityGrid),cityCell=floor(cityGrid);
@@ -367,7 +296,7 @@ class Kit {
       matrices.forEach((matrix,i)=>mesh.setMatrixAt(i,matrix));
       colors.forEach((color,i)=>mesh.setColorAt(i,color));
       finishInstances(mesh,this.name==='Abraj • granite entrance' ||
-        this.name.endsWith(UPLIGHTS) || this.name==='Dark marble paths and geometric inlays' || this.name==='Multi-lamp piazza poles' || this.name.startsWith('Piazza '));
+        this.name.endsWith(UPLIGHTS) || this.name==='Dark marble paths and geometric inlays' || this.name==='Multi-lamp piazza poles' || this.name==='Royal Clock Tower crown' || this.name.startsWith('Piazza '));
       group.add(mesh);
     }
     root.add(group);
@@ -490,16 +419,17 @@ function abrajFinishes(base) {
       vec2 hotelGrid=vec2(dot(panePoint,roomRight)/3.92,panePoint.y/4.1);
       float hotelLevel=fract(hotelGrid.y);
       totalEmissiveRadiance+=litRoom(hotelGrid,vec2(3.92,4.1),floor(atan(paneNormal.z,paneNormal.x)*3.+.37))
+        *hotelBlock(hotelGrid,floor(atan(paneNormal.z,paneNormal.x)*3.+.37))
         *roomLevel*.95*(1.-smoothstep(.86,.90,hotelLevel))*step(abs(paneNormal.y),.5);`,'hotel');
   }
-  return {...base,
+  return {...base,stone,
+    pad:new THREE.MeshBasicMaterial({name:'Helipad marking',color:0xe9ece4,toneMapped:false}),
     glow:new THREE.MeshBasicMaterial({map:halo,transparent:true,blending:THREE.AdditiveBlending,
       depthWrite:false,toneMapped:false}),
     sand:stone(0xdbbc97), light:stone(0xf2debf), ochre:stone(0xb48964),
     granite:stone(0x584a48,'granite'),
-    // The canopy peaks and crescent have no source UVs.
+    // The canopy peaks have no source UVs.
     pale:material(0xeeeae2,{roughness:.87}),
-    polishedGold:material(0xffc657,{envMap,envMapIntensity:1.15,metalness:.97,roughness:.23}),
     basalt:stone(0x62555a,'granite'), ashlar:stone(0xffdeaf),
     coffee:material(0x57382e,{envMap,metalness:.29,roughness:.37}),
     shadow:material(0x302321), reveal:material(0x966943),
@@ -509,7 +439,6 @@ function abrajFinishes(base) {
     lobbyGlass:material(0x297968,{...reflective,transparent:true,depthWrite:false,opacity:.45,side:THREE.DoubleSide,forceSinglePass:true}),
     plaque:material(0xffffff,{map:plaque,emissiveMap:plaque,emissive:0xffdfac,emissiveIntensity:.33}),
     relief:material(0xffffff,{map:relief,bumpMap:relief,bumpScale:.19,envMap,metalness:.4,roughness:.38}),
-    sapphire:material(0x115c93,{...reflective,emissive:0x062b50}),
     mullion:material(0xb0b5a8,metal(.32,.82))
   };
 }
@@ -1041,45 +970,110 @@ function canopyRoof(kit,m,w,d,top) {
   }
 }
 
-function hotels(kit,m) {
-  // Heights are visual estimates. The pairs fan out to either side of the
-  // main shaft and remain distinct at both street and aerial viewpoints.
-  for(const side of [-1,1]) {
-    for(const [x,z,yaw,w,d,h] of [
-      [91,66,-.32,46,58,250], [121,-15,0,49,54,218], [67,-70,.18,48,51,280]
-    ]) {
-      kit.origin(side*x,0,z,side*yaw);
-      towerFloors(kit,m,w,d,75,h-8.6,6);
-      canopyRoof(kit,m,w,d,h);
+// Parapet of small pointed arches with open bays, turrets at the corners and
+// a gilt ball on every second crown. `step` is about one hotel bay.
+function archedParapet(kit,m,w,d,y,h,step=4.4) {
+  const merlon=()=>{
+    const shape=archShape(),hole=new THREE.Path();
+    archShape().getPoints(5).forEach((p,i)=>hole[i?'lineTo':'moveTo'](p.x*.56,p.y*.78));
+    shape.holes.push(hole);
+    return new THREE.ExtrudeGeometry(shape,{depth:1,bevelEnabled:false,curveSegments:5}).translate(0,0,-.5);
+  };
+  kit.box(m.ochre,0,y+.45,0,w+2.2,1.0,d+2.2);
+  kit.box(m.light,0,y+1.1,0,w+2.8,.36,d+2.8);
+  for(let face=0;face<4;face++) {
+    const a=face*PI/2,span=face%2?d:w,edge=(face%2?w:d)/2+.7,n=Math.round((span-3)/step),pitch=(span-2.4)/n;
+    for(let i=0;i<n;i++) {
+      const u=(i+.5)*pitch-n*pitch/2,x=u*cos(a)+edge*sin(a),z=edge*cos(a)-u*sin(a);
+      kit.add('arched parapet',merlon,m.light,x,y+1.2,z,pitch*.97,h,.75,a);
+      kit.box(m.bronze,x,y+1.2+h*.30,z,pitch*.5,.16,.2,a);
+      if(i%2===0) kit.drum(m.gold,x,z,y+h+1.1,y+h+2.5,.17,.03,6);
     }
+  }
+  for(const sx of [-1,1]) for(const sz of [-1,1]) {
+    const x=sx*(w/2+.35),z=sz*(d/2+.35);
+    kit.drum(m.ashlar,x,z,y-2.6,y+h+1.2,1.75,1.65,8);
+    kit.drum(m.light,x,z,y+h+1.0,y+h+1.7,2.15,2.15,8);
+    kit.drum(m.blue,x,z,y+h+1.7,y+h+3.5,1.75,1.05,12);
+    kit.drum(m.blue,x,z,y+h+3.5,y+h+4.7,1.05,.12,12);
+    kit.drum(m.gold,x,z,y+h+4.5,y+h+7,.18,.03,6);
   }
 }
 
-function crescent() {
-  // The two horns meet the 601 m datum. Sweep a tapering circular section
-  // around the lower arc, including a distinct inner and outer silhouette.
-  const vertices=[],indices=[];
-  const opening=2.48;
-  for(let i=0;i<=64;i++) {
-    const a=opening*(i/32-1);
-    const thickness=2.64*(sin(i*PI/64)**.8);
-    for(let j=0;j<=16;j++) {
-      const b=j*TAU/16;
-      const r=11.74+thickness*cos(b);
-      vertices.push(r*sin(a),-r*cos(a),thickness*sin(b));
-      if(i && j) {
-        const k=i*17+j;
-        indices.push(k-18,k-1,k,k-18,k,k-17);
-      }
+// Plant on the roof: louvred room, chillers with fan drums, tanks and a mast.
+function penthouse(kit,m,x,z,w,d,y,h,mast=0) {
+  kit.box(m.ashlar,x,y+h/2,z,w,h,d);
+  for(let i=0;i<5;i++) kit.box(m.shadow,x,y+h*(.24+.13*i),z,w*.86,.30,d+.16);
+  for(let i=0;i<5;i++) kit.box(m.shadow,x,y+h*(.24+.13*i),z,w+.16,.30,d*.86);
+  kit.box(m.ochre,x,y+h+.25,z,w+1,.5,d+1);
+  for(const s of [-1,1]) {
+    kit.box(m.bronze,x+s*w*.25,y+h+1.2,z,w*.30,1.5,d*.62);
+    for(const t of [-1,1]) kit.drum(m.shadow,x+s*w*.25,z+t*d*.15,y+h+1.9,y+h+2.35,w*.10,w*.10,12);
+  }
+  if(mast) kit.drum(m.bronze,x,z,y+h+.4,y+h+mast,.24,.06,8);
+}
+
+// Raised landing deck on splayed struts, with a lit circle and H.
+function helipad(kit,m,x,z,y,r,yaw=0) {
+  const deck=y+3.4,flat=(mat,a,b,lift,w,d,turn=0)=>
+    kit.box(mat,x+a*cos(yaw)+b*sin(yaw),deck+lift,z+b*cos(yaw)-a*sin(yaw),w,.05,d,yaw+turn);
+  kit.drum(m.bronze,x,z,deck-.62,deck-.12,r*.93,r+.1,32);
+  kit.drum(m.granite,x,z,deck-.12,deck,r,r,32);
+  for(let i=0;i<12;i++) {
+    const a=i*TAU/12,p=(q,h)=>new THREE.Vector3(x+q*sin(a),h,z+q*cos(a));
+    kit.rod(m.bronze,p(r*.52,y),p(r*.88,deck-.5),.34);
+    kit.rod(m.bronze,p(r,deck-.3),p(r+1.6,deck+.35),.10);
+    kit.ball(m.pad,x+(r-.35)*sin(a),deck+.12,z+(r-.35)*cos(a),.17);
+  }
+  kit.add('helipad ring',()=>new THREE.RingGeometry(.93,1,64).rotateX(-PI/2),m.pad,x,deck+.03,z,r*.80,1,r*.80);
+  for(const s of [-1,1]) flat(m.pad,s*r*.24,0,.03,r*.13,r*.76);
+  flat(m.pad,0,0,.03,r*.36,r*.13);
+}
+
+// The six hotels keep their places on the podium. Published heights: Zamzam
+// 279 m, Hajar 276 m, Qibla and Maqam Ibrahim 232 m, Safa and Marwah 220 m.
+// No plan names the towers on the ground, so their order here is a choice,
+// and their crowns are designs in the manner of the complex.
+function hotels(kit,m) {
+  const places=[[91,66,-.32,46,58],[121,-15,0,49,54],[67,-70,.18,48,51]];
+  const at=(side,i)=>{ const [x,z,yaw,w,d]=places[i]; kit.origin(side*x,0,z,side*yaw); return [w,d]; };
+  // Safa and Marwah, nearest the mosque: the white tents over a setback.
+  for(const side of [-1,1]) {
+    const [w,d]=at(side,0);
+    towerFloors(kit,m,w,d,75,189,6);
+    archedParapet(kit,m,w,d,189.6,4.6);
+    towerFloors(kit,m,w-9,d-9,190,212,5);
+    canopyRoof(kit,m,w-9,d-9,220);
+    if(side>0) for(const s of [-1,1]) kit.drum(m.pale,s*(w/2-2.6),0,190.4,193.4,1.3,1.3,16);
+  }
+  // Maqam Ibrahim and Qibla: flat roofs with an arcade and a landing deck.
+  for(const side of [-1,1]) {
+    const [w,d]=at(side,1);
+    towerFloors(kit,m,w,d,75,side<0?204:212,6);
+    const top=side<0?204:212;
+    archedParapet(kit,m,w,d,top+.6,6.2,side<0?4.2:5.4);
+    if(side<0) towerFloors(kit,m,w-12,d-12,top+.5,top+17,4);
+    const roof=side<0?top+17:top+.6;
+    if(side<0) archedParapet(kit,m,w-12,d-12,roof+.4,3.2,3.6);
+    penthouse(kit,m,0,-d*(side<0?.21:.24),w*.46,d*.26,roof+.5,side<0?6.2:8.4,15);
+    helipad(kit,m,0,d*(side<0?.12:.14),roof+(side<0?3.2:7.4),side<0?10.4:12.2,side*.4);
+    if(side>0) kit.box(m.ashlar,0,roof+4,d*.14,11,7.4,11);
+  }
+  // Zamzam and Hajar, the tallest pair: two setbacks, tents or a plant crown.
+  for(const side of [-1,1]) {
+    const [w,d]=at(side,2),high=side<0?279:276;
+    towerFloors(kit,m,w,d,75,228,6);
+    archedParapet(kit,m,w,d,228.6,5);
+    towerFloors(kit,m,w-8,d-8,229,250,5);
+    archedParapet(kit,m,w-8,d-8,250.6,4.2);
+    towerFloors(kit,m,w-17,d-17,251,high-9,4);
+    if(side<0) canopyRoof(kit,m,w-17,d-17,high-.5);
+    else {
+      archedParapet(kit,m,w-17,d-17,high-8.4,5.4,3.9);
+      penthouse(kit,m,0,0,(w-17)*.6,(d-17)*.55,high-8,7.4,20);
+      for(const s of [-1,1]) kit.drum(m.pale,s*(w-17)*.39,0,high-8,high-4.6,1.5,1.5,16);
     }
   }
-  const geometry=new THREE.BufferGeometry();
-  geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  geometry.computeBoundingBox();
-  geometry.translate(0,-geometry.boundingBox.max.y,0);
-  return geometry;
 }
 
 // A stepped limestone bracket with a concave carved underside. The
@@ -1100,37 +1094,17 @@ function clockCorbel() {
   return bracket.translate(0,0,-1.05).rotateY(-PI/2);
 }
 
+// The shaft and the arcade that carries the gallery. Everything above, from
+// the media bands to the crescent, is built in js/clocktower.js.
 function clockTower(kit,m) {
   kit.origin();
   towerFloors(kit,m,72,71,75,362,9,true);
   kit.box(m.granite,0,379,0,72.8,36,72.8);
-  kit.box(m.bronze,0,402,0,80,14,80);
-  kit.box(m.jewel,0,403.5,0,80.49,7.59,80.49);
-  for(const h of [394,399.3,407.6,411]) kit.box(m.gold,0,h,0,81.35,1.16,81.35);
-  kit.box(m.ochre,0,412.9,0,74.5,2.69,74.5);
-  kit.box(m.granite,0,445,0,58.5,64,58.5);
-  const crownPanel=()=>{
-    const shape=new THREE.Shape();
-    shape.moveTo(-.5,0);
-    shape.lineTo(.5,0);
-    shape.lineTo(.5,.36);
-    shape.bezierCurveTo(.39,.57,.3,.99,0,1);
-    shape.bezierCurveTo(-.3,.99,-.39,.57,-.5,.36);
-    shape.closePath();
-    const geo=new THREE.ExtrudeGeometry(shape,{depth:1,bevelEnabled:false,curveSegments:15});
-    // ExtrudeGeometry's side UVs are not needed here. Use planar front UVs.
-    const uv=geo.attributes.uv,position=geo.attributes.position;
-    for(let i=0;i<uv.count;i++) uv.setXY(i,position.getX(i)+.5,position.getY(i));
-    return geo;
-  };
   for(let side=0;side<4;side++) {
     kit.origin(0,0,0,side*PI/2);
     for(let i=-4;i<=4;i++) {
       const x=i*7.93;
       arcade(kit,m,x,364,36.48,7.93,28.66,m.ochre);
-      kit.box(m.warm,x,397.29,40.09,4.6,.4,.4);
-      kit.box(m.brass,x,403.55,40.31,3.72,3.72,.25,0,PI/4);
-      medallion(kit,m,x,403.55,40.54,1.87);
       if(i===4) continue;
       const pier=x+3.965;
       kit.add('carved clock brackets',clockCorbel,m.ashlar,pier,380.16,36.27);
@@ -1138,110 +1112,7 @@ function clockTower(kit,m) {
       kit.box(m.ochre,pier,393.6,38.44,3.46,1.26,5.94);
       medallion(kit,m,pier,391.45,40.67,.79);
     }
-    for(let i=-16;i<=16;i++)
-      kit.box(m.light,i*2.38,409.55,40.04,1.27,1.86,1.26);
-    for(const sign of [-1,1]) {
-      const x=sign*28.57;
-      kit.box(m.brass,x,447,32.57,2.44,58,.28);
-      kit.box(m.coffee,x,447,32.81,1.54,57,.27);
-      for(let j=0;j<10;j++) kit.box(m.gold,x,420.4+5.9*j,33.02,1.29,1.29,.26,0,PI/4);
-      medallion(kit,m,x,477,32.95,1.55);
-    }
-    kit.box(m.gold,0,CLOCK_CENTER,29.7,50.42,50.42,1.46);
-    kit.box(m.ochre,0,CLOCK_CENTER,30.5,48.89,48.89,.81);
-    for (const x of [-1,1]) {
-      kit.box(m.gold,x*24.15,CLOCK_CENTER,31.21,.73,49.26,.53);
-      kit.box(m.gold,0,CLOCK_CENTER+x*24.15,31.21,49.26,.73,.53);
-      const a=x*20.42;
-      kit.box(m.gold,a,CLOCK_CENTER+19.8,31.15,3.44,3.44,.39,0,PI/4);
-      kit.box(m.gold,a,CLOCK_CENTER-19.8,31.15,3.44,3.44,.39,0,PI/4);
-      for(const sign of [-1,1]) medallion(kit,m,a,CLOCK_CENTER+sign*19.8,31.46,1.55);
-    }
-    kit.add('clock surround',()=>new THREE.TorusGeometry(22.72,1,10,96),m.gold,0,CLOCK_CENTER,31.14);
-    kit.add('clock dial',()=>new THREE.CircleGeometry(22.15,112),m.clock,0,CLOCK_CENTER,31.48);
-    kit.ball(m.gold,0,CLOCK_CENTER,32.92,2.05);
-    kit.add('Allah panel surround',crownPanel,m.gold,0,472,23,49,31,7.2);
-    kit.add('Allah calligraphy',crownPanel,m.calligraphy,0,473,30.18,46.6,28.37,.78);
-    kit.box(m.ochre,28.57,447,28.57,7.22,66,7.22);
-    kit.box(m.bronze,28.57,448,32.29,4.63,61,.38);
-    kit.box(m.gold,28.57,480,28.57,7.64,1.68,7.64);
-    kit.drum(m.ochre,28.57,28.57,480.5,487.62,4.58,1.86,8);
-    kit.drum(m.gold,28.57,28.57,487,494,.71,.055,8);
-    kit.ball(m.gold,28.57,488.5,28.57,1.6);
   }
-  kit.origin();
-  kit.drum(m.ochre,0,0,474,491,29,23,16);
-  kit.drum(m.blue,0,0,491,503,23.4,15.6,16);
-  kit.drum(m.gold,0,0,502,505,16.12,16.12);
-  kit.drum(m.sapphire,0,0,505,517,13,16.22,12);
-  kit.drum(m.sapphire,0,0,517,531,16.22,10.73,12);
-  kit.drum(m.gold,0,0,530,533,11.39,10.68);
-  kit.drum(m.blue,0,0,532,570,6.7,4.13,12);
-  for(let i=0;i<12;i++) {
-    const a=i*PI/6;
-    const v=(r,h,delta=0)=>new THREE.Vector3(r*sin(a+delta),h,r*cos(a+delta));
-    for(const sign of [-1,1]) {
-      kit.rod(m.gold,v(13.72,504),v(16.88,517,sign*PI/12),.75);
-      kit.rod(m.gold,v(16.88,517,sign*PI/12),v(10.7,531),.76);
-    }
-    kit.rod(m.gold,v(13.72,504),v(16.91,517),.49);
-    kit.rod(m.gold,v(16.91,517),v(10.7,531),.49);
-    kit.ball(m.gold,16.92*sin(a),517,16.92*cos(a),.92);
-    kit.box(m.jewel,16.38*sin(a),517,16.38*cos(a),3.74,3.74,.48,a,PI/4);
-    kit.rod(m.gold,v(10,532),v(5.67,569),1.12);
-    kit.rod(m.gold,v(6.71,571),v(3.06,579),1.59);
-  }
-  for(const [h,r] of [[534,10.6],[543,9.45],[563,6.91],[569,7.18],[572,6.6]]) {
-    kit.drum(m.gold,0,0,h,h+1.69,r,r);
-  }
-  kit.drum(m.gold,0,0,572,579,3.74,2.71);
-  kit.add('golden crescent',crescent,m.polishedGold,0,CLOCK_HEIGHT,0);
-}
-
-// The UTC+3 offset is independent of the visitor's system time zone.
-// Only eight small transforms change. The 2048 px clock texture is shared.
-function clockHands(root) {
-  const dark=new THREE.MeshBasicMaterial({color:0x1b2926,toneMapped:false});
-  const light=new THREE.MeshBasicMaterial({color:0xffdf83,toneMapped:false});
-  const hands=[];
-  for(const length of [12.62,19.14]) {
-    const width=length<15?1.54:1.08;
-    const shape=new THREE.Shape();
-    shape.moveTo(-width*.58,-3.63);
-    shape.lineTo(width*.58,-3.63);
-    shape.lineTo(width,length*.7);
-    shape.lineTo(0,length);
-    shape.lineTo(-width,length*.7);
-    shape.closePath();
-    const outline=new THREE.ExtrudeGeometry(shape,{depth:.24,bevelEnabled:false});
-    const core=new THREE.ShapeGeometry(shape);
-    core.scale(.4,.91,1);
-    for(let i=0;i<4;i++) {
-      const a=i*PI/2,offset=length<15?31.97:32.41;
-      const pointer=new THREE.Mesh(outline,dark);
-      pointer.position.set(offset*sin(a),CLOCK_CENTER,offset*cos(a));
-      pointer.rotation.order='YXZ';
-      pointer.rotation.y=a;
-      const luminous=new THREE.Mesh(core,light);
-      luminous.position.z=.28;
-      pointer.add(luminous);
-      root.add(pointer);
-      hands.push(pointer);
-    }
-  }
-  let previous=-1;
-  function update() {
-    const now=floor(Date.now()/1000);
-    if(now===previous) return;
-    previous=now;
-    const makkah=now+3*3600;
-    for(let i=0;i<hands.length;i++) {
-      const period=i<4 ? 43200 : 3600;
-      hands[i].rotation.z=-TAU*(makkah%period)/period;
-    }
-  }
-  update();
-  return update;
 }
 
 // Mechanical crown for the towers behind the mosque: stepped setbacks, a
@@ -1677,7 +1548,9 @@ function city(root,m,terrain,landmarks,sun,outline) {
       if(!terrain.vacant(x,z,pitch*.59+2)) continue;
       const y=terrain.height(x,z);
       const settlement=terrain.noise(x/168,z/168);
-      if(y>162 || (!near && random()<.16+.53*(y/160)+.18*settlement)) continue;
+      // Beyond the first hills only the lower slopes are built on, or the
+      // blocks would stand out of the haze that hides the ground below them.
+      if(y>(radius>1100 ? 80 : 162) || (!near && random()<.16+.53*(y/160)+.18*settlement)) continue;
       const width=pitch*(.51+.29*random()),depth=pitch*(.48+.29*random());
       const yaw=a+(random()-.5)*.27;
       let lowest=y,highest=y;
@@ -1798,11 +1671,17 @@ export function buildSkyline(scene,exterior,sun=new THREE.Vector3(-.73,.94,-.96)
   const grade=abraj.position.y;
   groundStone(abraj,new Set(['Abraj • granite entrance • stone','Abraj • granite entrance • fluted porphyry',
     'Royal Clock Tower and six hotel wings • stone']),[grade],[grade+PODIUM_ROOF]);
-  const hands=clockHands(abraj);
+  const crown=new Kit('Royal Clock Tower crown'),finish=crownFinishes(towerMaterials);
+  buildCrown(crown,finish);
+  crown.emit(abraj);
+  aviationLights(abraj,crownBeacons(),'Royal Clock Tower');
+  const hands=clockHands(abraj,finish),beams=skyBeams(abraj);
   const doors=revolvingDoors(abraj,towerMaterials);
   function update() {
-    hands();
-    doors(performance.now()*.001);
+    const seconds=performance.now()*.001;
+    hands(seconds);
+    beams.visible=dials.skyBeam.value>.002;
+    doors(seconds);
     mist();
   }
   const {poles,mist}=plaza(abraj,m,sun,south.center.length(),exterior);

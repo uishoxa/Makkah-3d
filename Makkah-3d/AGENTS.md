@@ -16,7 +16,7 @@
 - `js/basin.js` builds the 360° ring of granite ridges, its own distance air and the hillside lamps. `js/life.js` holds the doves over the Kaaba and the forecourt.
 - `js/dials.js` holds the uniforms shared by the scene builders and the lighting presets: window occupancy, spire pulse, aviation blink, aerial veil and valley haze.
 - **Zone 2 completed** — `js/masa.js` builds the two-level Mas'a, Safa and Marwah rotundas, stairways, and green-lit jogging section. The controller registers the decks, balconies, landings, and treads. Press `M` to cycle through the gallery views.
-- **Zone 3 completed** — `js/skyline.js` builds the Abraj Al Bait podium, recessed granite portal, six hotel wings, clock shaft, four Makkah-time dials, and jeweled spire. Use `#portal` for the walking approach and `#tower` or `#clock` for aerial views. The module also builds Jabal Omar and the Makkah mountains.
+- **Zone 3 completed** — `js/skyline.js` builds the Abraj Al Bait podium, recessed granite portal, six hotel wings, clock shaft, four dials on preset time, and jeweled spire (the crown is in `js/clocktower.js`). Use `#portal` for the walking approach and `#tower` or `#clock` for aerial views. The module also builds Jabal Omar and the Makkah mountains.
 - **Zone 4 completed** — `js/atmosphere.js` manages Day (`1`), Sunset (`2`) and Night (`3`). It caches one directional shadow map, wide at sunset and covering the Mataf and inner arcades at other times. Only startup and actual lighting changes refresh the map. The cloth and its reflection continue to animate between captures. The HDR chain uses RenderPass, selective UnrealBloomPass, OutputPass with the colour grade, and FXAA. All preset values live in `PRESETS` (see Step 4). Opaque luminous materials encode their contribution in the render target alpha. When renaming or adding luminous assemblies, check `lampType` and keep ordinary marble out of bloom.
 - **Quick travel** — Use `4` for Bab al-Kaaba, `5` for Hijr Ismail and Maqam Ibrahim, `6` for the second-floor Riwaq, and `7` for the expansion hall. Repeat `8` for Safa and the green section, or `9` for King Abdulaziz Gate and the Abraj portal. `H` toggles all HUD elements including the overview marker. Grounded presets use the existing floor raycaster.
 
@@ -121,7 +121,7 @@ The optimized version uses smaller relief maps, shared slab images and single OR
 | Sunset | 1.04 | 1.15 / 0.30 / 0.48 | 300 / 2100 | 2.6 / 0.55 |
 | Night | 1.16 | 1.02 / 0.48 / 0.60 | 420 / 2500 | 0.48 / 0.35 |
 
-- **Grade** — The vignette, S-curve and shadow/highlight balance run inside `OutputPass`, before tone mapping. This avoids another full-screen pass. A half-step dither hides banding.
+- **Grade** — Moved to the Cinema Pass by the Clock Tower overhaul below. The vignette, S-curve and shadow/highlight balance used to run inside `OutputPass`, before tone mapping. A half-step dither hides banding.
 - **Shader hooks** — The wind cloth calls its base material's `onBeforeCompile`, so a wrapped hook can run twice on one shader. Guard any new uniform declaration, as `environmentBaker` does.
 
 ### Step 4 checks
@@ -285,6 +285,30 @@ The optimized version uses smaller relief maps, shared slab images and single OR
 - Six further preset changes left texture, geometry and program counts unchanged. One light casts shadows, auto-update is off and the far plane is 2500 m. All exports ran, the full complex at 172 MB, with only the known normal-attribute warning. The light shafts, patches and dust are not exported.
 - Teleports `4`, `6` and `7` ran in the live loop in all three modes without console errors.
 - Views gain about 40 draw calls and 0.3 million triangles. Software timings on this machine drift by up to 40%, so both versions were rendered in alternating frames at Night. The hall took 4% longer over 11 pairs (median 1150 and 1212 ms). The Mataf showed no measurable slowdown over 9 pairs. Use alternating frames for future comparisons. **60 FPS on a laptop GPU remains unverified.**
+
+## v5.0 — Clock Tower hero overhaul, living night skyline and Cinema Pass
+
+**Completed.** This follows v5.2. The brief calls it v5.0, so the number appears twice. Mosque layout, teleports, walkable floors and the single cached shadow map are unchanged.
+
+- **Crown** — `js/clocktower.js` builds everything above the arcade at 393 m: two media tiers, balcony, clock house, dials, calligraphy pediments, prayer lights, corner minarets, jewel, spire and crescent. `FACES` gives bezels 43 m across to the north and south and 37 m to the east and west, in mosaic squares 45.5 m high. `extend` chains crown-space shading onto a material, and its `glow` chunk declares the radiance named in `EMISSION`. Keep the material names: `CROWN` in `js/atmosphere.js` selects the lamp types by them.
+- **Dials** — White mosaic with black figures by Day, green with white figures at Night, from two canvases. The hands are 17.3 and 22.9 m long overall and stand 1 to 2 m off the glass. `clock` in `PRESETS` sets the hour (12:11, 18:37, 0:10), then it runs on. The dial shader draws the hands' shadow from `dials.hands` and `dials.sun`.
+- **Prayer lights** — A 0.23 m grid of white and green diodes over the pediments and round the drum, breathing through `dials.prayer`. The count of 21,000 is the published one, not a count of this grid.
+- **Jewel and crescent** — The jewel is a cut solid of 72 facets with 16 panes each, in `MeshPhysicalMaterial` without transmission. The crescent is 23 m high and its tips reach 601 m. One glint runs along it with the bearing of the eye.
+- **Sky beams** — `skyBeams` draws 16 additive cones in one batch, through `skyBeam` in `PRESETS`, and keeps the bloom weight in the target alpha.
+- **Six hotels** — `hotels` keeps the six positions and uses published heights: Zamzam 279 m, Hajar 276 m, Qibla and Maqam Ibrahim 232 m, Safa and Marwah 220 m. Setbacks, arched parapets, penthouses and two helipads (`Helipad marking`) tell them apart. `hotelBlock` lets the rooms in blocks.
+- **Ridges** — `basinRelief` adds upright ribs and scree fans. The rock shader draws strata down steep faces only. A thin inversion layer lies between the ranges, and a ring road follows the foot of the hills.
+- **Cinema Pass** — `cinemaPass` in `js/atmosphere.js` is a `ShaderPass` before `OutputPass` in linear HDR light: `lift`, `gamma`, `gain`, `saturation`, `curve`, `vignette`, and a fringe of 0.0004 of the screen in the corners only. `V` turns it off and on, because `C` is the overview. The dither stays in `OutputPass`: it only works after tone mapping. Bloom is now 1.40 / 0.15 / 0.35 by Day, 1.18 / 0.29 / 0.48 at Sunset and 1.04 / 0.46 / 0.57 at Night.
+- **Sky and doves** — Stars twinkle through `dials.time`. A crescent replaces the round moon at the same bearing, at least 67° from the tower. A party of 36 doves flies 50–62 m over the Kaaba, and 18 more over the forecourt.
+- **References** — SL Rasch gives the face sizes, the hands of 23 and 17 m, the mosaic and the crescent. Sotheby's Realty describes white faces by day and green at night. Project photograph `refs/06c` shows a lit green band under the clock. No source was found for two media tiers, loudspeakers inside the corner minarets, which hotel stands where, or their crown details. Those are designs. The real beams are lit on special occasions only.
+
+### Clock Tower checks
+
+- In headless Chromium with SwiftShader, all 14 view transforms matched the previous version. There are 919 mesh records and 818 instanced batches, all with valid bounds and uploaded matrices.
+- The gate passages, forecourt, hall routes, both sa’i lanes, the Hijr, tawaf and the Maqam ring gave the same results as before. Teleports `4`, `6`, `7`, `8` and `9` rendered in all three modes without console errors.
+- Six further preset changes left 140 textures, 746 geometries and 198 programs. One light casts shadows, auto-update is off and the far plane is 2500 m. `V` removes the grade and restores the same frame.
+- The high dove parties meet no solid part of the mosque: only the bounding boxes of the terrain and of the merged gate plaques overlap them.
+- All exports ran, the full complex at 186 MB. The sky beams are not exported.
+- Views gain about 110–130 draw calls and 0.35 million triangles, counting the shadow and mirror passes. In 8 alternating frame pairs at Night the Mataf took 4% longer (1814 and 1884 ms) and the tower view 9% (1138 and 1230 ms). **60 FPS on a laptop GPU remains unverified.**
 
 ## Blender export
 

@@ -1,4 +1,4 @@
-import { Color, Vector2 } from 'three';
+import { Color, Vector2, Vector3 } from 'three';
 
 // Live values shared by the scene builders and the lighting presets. The
 // preset mixer in atmosphere.js writes them, and shaders keep a reference to
@@ -31,7 +31,12 @@ export const dials = {
   // Lanes and houses on the lower slopes, at sunset and night.
   hillside: {value: 0},
   // Light returned from the courtyard to the underside of the doves.
-  flock: {value: new Color()}
+  flock: {value: new Color()},
+  // Clock Tower: hour the hands show, their two angles in radians, the light
+  // that shades them on the dial, the green and white halves of the prayer
+  // lights, and the beams above the crown.
+  clock: {value: 12}, hands: {value: new Vector2()}, sun: {value: new Vector3(0, 1, 0)},
+  prayer: {value: new Vector2(1, 1)}, skyBeam: {value: 0}
 };
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -40,5 +45,8 @@ export function animateDials(seconds) {
   // About 30 flashes a minute with a soft attack, as on real obstruction lights.
   const flash = Math.max(0, Math.sin(seconds * 3.1));
   dials.blink.value = dials.aviation.value * (calm.matches ? .6 : .12 + .88 * flash * flash);
+  // The prayer lights breathe between green and white about every nine seconds.
+  const breath = calm.matches ? 0 : .34 * Math.sin(seconds * .7);
+  dials.prayer.value.set(.82 + breath, .82 - breath);
   dials.pulse.value = calm.matches ? 1 : 1 + dials.beacon.value * .30 * Math.sin(seconds * 1.7);
 }

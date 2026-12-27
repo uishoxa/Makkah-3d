@@ -11,10 +11,12 @@ const TAU = PI * 2;
 // The floodlight masts begin 46.7 m from the Kaaba at 24.5 m and the minarets
 // 134 m out. The Kiswah ends at 13.1 m. `reach` includes every drift term.
 // [birds, lowest, highest, inner radius, outer radius, bunches]
-const COURT = [[40, 19.5, 23.5, 15, 21, 2], [62, 25, 31, 21, 31, 3], [70, 33, 40.5, 29, 40, 3]];
+const COURT = [[40, 19.5, 23.5, 15, 21, 2], [62, 25, 31, 21, 31, 3], [70, 33, 40.5, 29, 40, 3],
+  // The highest party crosses in front of the clock and the spire.
+  [36, 50, 62, 30, 44, 2]];
 // A smaller party turns over the forecourt, where the gate hides the court.
 // It stays inside the view from King Abdulaziz Gate's quick-travel stop.
-const FORECOURT = [[30, 16.5, 23.5, 9, 14, 2]];
+const FORECOURT = [[30, 16.5, 23.5, 9, 14, 2], [18, 34, 44, 9, 14, 2]];
 
 function dove() {
   const grey = new THREE.Color(0x8d96a3), pale = new THREE.Color(0xb4bbc4), dark = new THREE.Color(0x3d424a),
