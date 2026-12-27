@@ -270,20 +270,40 @@ function hammered() {
   return layers('hammered',image('hammered',rgb,n,true),h,orm,2.2,true,true);
 }
 
-// The mineral of the Black Stone and the wax and amber paste around it. Tone
-// is neutral here, because the sculpted mesh carries the colour per vertex.
+// The mineral of the Black Stone: reddish black, clouded with brown and
+// crossed by thin amber veins. Hands have polished the high ground.
 function relic() {
-  const n=512, noise=field(6143), random=seeded(977), h=new Float32Array(n*n), orm=pixels(n), rgb=pixels(n);
+  const n=1024, noise=field(6143), random=seeded(977), h=new Float32Array(n*n), orm=pixels(n), rgb=pixels(n);
   for(let y=0,k=0;y<n;y++) for(let x=0;x<n;x++,k++) {
-    const u=x/n, v=y/n, grain=random()-.5, cloud=noise(u,v,5);
-    const vein=Math.abs(noise(u+.05*cloud,v,11)-.5), seam=1/(1+vein*vein*2600);
-    const pit=clamp((noise(u,v,61)-.72)*6);
-    h[k]=.30*noise(u,v,17)+.12*noise(u,v,43)-.22*pit-.10*seam+.02*grain;
-    const tone=196+44*(cloud-.5)+18*grain-60*pit;
-    rgb.set([tone+58*seam,tone+22*seam,tone-10*seam,255],4*k);
-    orm.set([255*(1-.5*pit),255*clamp(.70+.5*(noise(u,v,9)-.5)+.25*pit),0,255],4*k);
+    const u=x/n, v=y/n, grain=random()-.5, cloud=noise(u,v,6), warp=.05*cloud+.012*noise(u,v,31);
+    const line=(noise(u+warp,v-warp,9)-.5)+.22*(noise(u,v,47)-.5), vein=clamp(1.15-Math.abs(line)*46)*clamp((noise(u,v,7)-.36)*4);
+    const fleck=clamp((noise(u,v,97)-.80)*9), pit=clamp((noise(u,v,71)-.76)*7), body=clamp(.5+1.5*(noise(u+.03*cloud,v,14)-.5));
+    h[k]=.55*noise(u,v,19)+.17*noise(u,v,53)-.30*pit-.10*vein+.014*grain;
+    const amber=clamp(vein+.7*fleck);
+    const low=[60+52*body,30+20*body,23+13*body], high=[214,142,64];
+    for(let c=0;c<3;c++) rgb[4*k+c]=(low[c]+(high[c]-low[c])*amber)*(1-.45*pit)+9*grain;
+    rgb[4*k+3]=255;
+    orm.set([255*(1-.5*pit),255*clamp(.22+.15*noise(u,v,11)+.03*vein+.02*grain+.22*pit),0,255],4*k);
   }
-  return layers('relic',image('relic',rgb,n,true),h,orm,1.8);
+  return layers('relic',image('relic',rgb,n,true),h,orm,2.2);
+}
+
+// Warm white marble with soft grey drifts and a few fine golden veins. The
+// roughness is relative: the slabs carry their own finish per vertex.
+function thassos() {
+  const n=1024, noise=field(8311), random=seeded(451), h=new Float32Array(n*n/4), orm=pixels(n/2), rgb=pixels(n);
+  for(let y=0,k=0;y<n;y++) for(let x=0;x<n;x++,k++) {
+    const u=x/n, v=y/n, grain=random()-.5, cloud=noise(u,v,4), fold=.30*cloud+.07*noise(u,v,13)+.02*noise(u,v,41);
+    const drift=noise(u+v+fold,v-u+fold,3,4)-.5, thin=noise(u+fold*1.3,v+u,5,3)-.5;
+    const soft=1/(1+drift*drift*420), fine=clamp(noise(u,v,8)*1.6-.45)/(1+thin*thin*9000);
+    const sugar=clamp((noise(u,v,211)-.62)*2.4), tone=243+9*(cloud-.5)-17*soft*noise(u,v,9)-30*fine+5*grain+3*sugar;
+    rgb.set([tone+1,tone-1-1.5*fine,tone-5-9*fine,255],4*k);
+    if((x|y)&1) continue;
+    const i=(y/2)*(n/2)+x/2;
+    h[i]=.05*noise(u,v,23)+.018*sugar+.012*grain;
+    orm.set([255,255*(.93+.06*(noise(u,v,17)-.5)+.03*grain-.04*sugar),0,255],4*i);
+  }
+  return layers('thassos',image('thassos',rgb,n,true),h,orm,1.1,false);
 }
 
 function brushed() {
@@ -392,7 +412,7 @@ export function surface(kind, artwork) {
   const key=artwork||kind;
   if (!cache.has(key)) cache.set(key, artwork ? cloth(kind,artwork) : kind==='slab' ? slab() :
     kind==='louvre' || kind==='pierced' ? airGrille(kind) : kind==='hammered' ? hammered() :
-    kind==='relic' ? relic() : stone(kind));
+    kind==='relic' ? relic() : kind==='thassos' ? thassos() : stone(kind));
   return cache.get(key);
 }
 export function metal(roughness=.28, metalness=.93, intensity=.95) {

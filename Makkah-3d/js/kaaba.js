@@ -19,7 +19,7 @@ const BASE = .50, FOOT = .50;
 // Bab al-Kaaba: 3.18 x 1.71 m, 2.22 m above the Mataf, in a recess .50 m deep.
 // The Multazam between the stone and the door is about two metres long.
 const DOOR = Object.freeze({x:3.20, sill:2.22, w:DOOR_ART.width, h:DOOR_ART.height, depth:.50, proud:.07});
-const STONE = 1.10;
+const STONE = 1.12;
 const HIJR = Object.freeze({ x: -X - 1.78, radius: 5.68, thickness: .90, height: 1.32 });
 const MAQAM = Object.freeze({ x: 1.72, z: -15.3, radius: .855, height: 3.45 });
 // Low rope barriers in precinct coordinates. The closed ring surrounds the
@@ -37,7 +37,7 @@ const BARRIERS = Object.freeze([
   ])
 ]);
 const PI = Math.PI, TAU = 2 * PI, V = THREE.Vector3;
-const { sin, cos, abs, max, min, hypot, sqrt } = Math;
+const { sin, cos, abs, exp, max, min, hypot, sqrt } = Math;
 const clamp = (x, a = 0, b = 1) => min(b, max(a, x));
 const smooth = (x, a = 0, b = 1) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const mix = (a, b, t) => a + (b - a) * t;
@@ -103,6 +103,17 @@ function crystal(envMap) {
   return glass;
 }
 
+// Multiply the finish of a material by a roughness stored on its vertices.
+function worn(material) {
+  material.onBeforeCompile = shader => {
+    shader.vertexShader='attribute float polish; varying float vPolish;\n'+shader.vertexShader
+      .replace('#include <begin_vertex>','#include <begin_vertex>\n vPolish=polish;');
+    shader.fragmentShader='varying float vPolish;\n'+shader.fragmentShader
+      .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor*=vPolish;');
+  };
+  return material;
+}
+
 function materials() {
   const envMap = courtyardProbe();
   setCourtyardProbe(envMap);
@@ -152,15 +163,23 @@ function materials() {
       ...brushedMetal(.20,.98,1.12),clearcoat:.35,clearcoatRoughness:.12}),
     gold: metal(0xedb450,.186), brass: metal(0xb97a37,.33), line: metal(0x805129,.39),
     // Al-Itar al-Fiddi. The body is burnished, the rim keeps its hammer marks.
-    silver: new THREE.MeshPhysicalMaterial({name:'Black Stone • burnished silver',color:0xcfd2d8,
-      ...brushedMetal(.16,1,.95),clearcoat:.6,clearcoatRoughness:.10}),
-    hammered: new THREE.MeshPhysicalMaterial({name:'Black Stone • hammered silver',color:0xdfe2e8,...planished,
-      envMap,envMapIntensity:1.05,roughness:.25,metalness:1,clearcoat:.45,clearcoatRoughness:.16}),
+    silver: new THREE.MeshPhysicalMaterial({name:'Black Stone • burnished silver',vertexColors:true,color:0xe6e8ec,...surface('hammered'),
+      normalScale:new THREE.Vector2(.85,.85),envMap,envMapIntensity:.86,roughness:.235,metalness:1,clearcoat:.55,clearcoatRoughness:.10}),
+    hammered: new THREE.MeshPhysicalMaterial({name:'Black Stone • hammered silver',vertexColors:true,color:0xe6e8ec,...planished,
+      envMap,envMapIntensity:1.05,roughness:.26,metalness:1,clearcoat:.55,clearcoatRoughness:.16}),
     polished: new THREE.MeshPhysicalMaterial({color:0xf0b84e,...brushedMetal(.20,.97,1.1),
       clearcoat:.8,clearcoatRoughness:.10}), bronze: metal(0x57351c,.39),
-    // Worn glassy by centuries of touch. Colour comes from the vertices.
+    // Worn glassy by centuries of touch, in a dull bed of wax, musk and amber.
     stone: new THREE.MeshPhysicalMaterial({name:'Al-Hajar al-Aswad',vertexColors:true,...surface('relic'),
-      roughness:.52,envMap,envMapIntensity:.80,clearcoat:.55,clearcoatRoughness:.22}),
+      normalScale:new THREE.Vector2(.8,.8),envMap,envMapIntensity:.62,clearcoat:.12,clearcoatRoughness:.26}),
+    paste: new THREE.MeshStandardMaterial({name:'Black Stone • wax and musk bed',color:0x3c2a1d,
+      normalMap:surface('relic').normalMap,normalScale:new THREE.Vector2(1.3,1.3),roughness:.85,envMap,envMapIntensity:.28}),
+    // The finish of each slab is written per vertex: polished by hands on the
+    // upper slope, rough in the seams and along the wet foot.
+    plinth: worn(new THREE.MeshStandardMaterial({name:'Shadherwan marble',vertexColors:true,...surface('thassos'),
+      roughness:1.06,envMap,envMapIntensity:.30})),
+    anchor: worn(new THREE.MeshStandardMaterial({name:'Shadherwan • aged brass',color:0xb98444,...brushedMetal(1,.95,1)})),
+    braid: new THREE.MeshStandardMaterial({name:'Shadherwan • braided silk cord',color:0x26242a,roughness:.72,envMap,envMapIntensity:.5}),
     basalt: new THREE.MeshStandardMaterial({color:0xa48a70,roughness:.60,envMap,envMapIntensity:.25}),
     footprint: new THREE.MeshStandardMaterial({name:'Maqam footprint glow',color:0x5e4528,roughness:.5,side:THREE.DoubleSide,
       emissive:0xffb65e,emissiveIntensity:1.15}), recess: new THREE.MeshStandardMaterial({color:0x080709}),
@@ -168,6 +187,7 @@ function materials() {
     marble: new THREE.MeshStandardMaterial({...surface('slab'),envMap,envMapIntensity:.135}),
     granite: new THREE.MeshStandardMaterial({...surface('granite'),color:0x656166,envMap,envMapIntensity:.24}),
     joint: new THREE.MeshStandardMaterial({color:0x80776c,roughness:.65}),
+    grout: new THREE.MeshStandardMaterial({name:'Shadherwan • grout',color:0x958b7e,roughness:.62}),
     glass: crystal(envMap),
     lamp: new THREE.MeshStandardMaterial({color:0xffefbb,emissive:0xffdc94,emissiveIntensity:3.8})
   };
@@ -370,12 +390,15 @@ function pinWind(mesh, wind, pins, phase) {
 
 // The arris is a soft quarter round, as heavy silk turns a stone corner. Both
 // walls meet on its bisector, so pieces that wrap a corner line up exactly.
+// The masonry behind the Black Stone is cut back, so the silk turns there on a
+// broad curve that carries the silver housing.
 const TURN = .075;
-function drape(x,y,z,a) {
-  const t=(abs(x)-(a-TURN))/TURN;
+const turnAt=(y,stone)=>stone ? TURN+.135*(1-smooth(abs(y-STONE),.31,.59)) : TURN;
+function drape(x,y,z,a,stoneSide=0) {
+  const turn=turnAt(y,stoneSide*x>0), t=(abs(x)-(a-turn))/turn;
   if (t<=0) return [x,y,z];
-  const angle=min(1,t)*PI/4, lift=TURN+z;
-  return [Math.sign(x)*(a-TURN+lift*sin(angle)),y,lift*cos(angle)-TURN];
+  const angle=min(1,t)*PI/4, lift=turn+z;
+  return [Math.sign(x)*(a-turn+lift*sin(angle)),y,lift*cos(angle)-turn];
 }
 
 function wallPins(x, y, halfWidth, doorX, stoneSide) {
@@ -405,7 +428,7 @@ const plaqueAtlas = {w:PLAQUES.size,h:PLAQUES.size};
 
 // `stoneSide` and `yemeniSide` give the end of the wall, -1 or 1, where those
 // corners stand, or 0.
-function buildFace(parent,m,{width,depth,yaw,isFront=false,stoneSide=0,yemeniSide=0},wind) {
+function buildFace(parent,m,{width,depth,yaw,isFront=false,stoneSide=0,yemeniSide=0,hijr=false},wind,anchors) {
   const g = group(parent, isFront ? 'Northeast • door wall' : 'Kiswah face',0,0,0,yaw);
   const a=width/2, z=depth/2, door=-DOOR.x;
   const cloth = group(g,'Silk and embroidery',0,0,z);
@@ -429,11 +452,12 @@ function buildFace(parent,m,{width,depth,yaw,isFront=false,stoneSide=0,yemeniSid
   }
   function panel(x0,x1,y0,y1) {
     const nx=Math.ceil((x1-x0)*17);
-    patch(cloth,wind.silk.surface,nx+(x1-x0>.5?8:0),Math.ceil((y1-y0)*4),(u,v)=>{
-      // Extra columns resolve the turn at a corner of the building.
-      const flat=x0+(x1-x0)*u, y=y0+(y1-y0)*v;
+    patch(cloth,wind.silk.surface,nx+(x1-x0>.5?8:0),Math.ceil((y1-y0)*4)+(stoneSide&&y1-y0>8?16:0),(u,v)=>{
+      // Extra columns resolve the turn at a corner of the building, and extra
+      // rows the cut round the Black Stone.
+      const flat=x0+(x1-x0)*u, y=stoneSide&&y1-y0>8 ? (v<.36 ? mix(y0,2,v/.36) : mix(2,y1,(v-.36)/.64)) : y0+(y1-y0)*v;
       const d=max(0,a-abs(flat)), x=d<.24 ? Math.sign(flat)*(a-.24*(d/.24)**1.7) : flat;
-      return [...drape(x,y,fold(x,y),a),x,y];
+      return [...drape(x,y,fold(x,y),a,stoneSide),x,y];
     });
   }
   const left=door-1.33, right=door+1.33, low=DOOR.sill-.12, high=DOOR.sill+3.62;
@@ -448,7 +472,7 @@ function buildFace(parent,m,{width,depth,yaw,isFront=false,stoneSide=0,yemeniSid
     patch(cloth,material,nx,ny,(u,v)=>{
       const s=u0+(u1-u0)*u, px=x+(s-.5)*w, py=y+(v-.5)*h;
       const rim=min(1,min(v,1-v)*ny);
-      return [...drape(px,py,.012+.016*rim+fold(px,py),a),s,v];
+      return [...drape(px,py,.012+.016*rim+fold(px,py),a,stoneSide),s,v];
     },region,atlas);
   }
   const plaque=(name,x,y,w,h,u0,u1)=>motif(wind.embroidery.surface,PLAQUES[name],plaqueAtlas,x,y,w,h,u0,u1);
@@ -478,50 +502,185 @@ function buildFace(parent,m,{width,depth,yaw,isFront=false,stoneSide=0,yemeniSid
     pinWind(mesh,own,pins,yaw);
   }
 
-  // Shadherwan: separate blocks of marble laid on a low course. The end blocks
-  // widen towards the foot, so that two walls meet on a mitre.
-  const n = Math.round(width/.86), course=.055;
-  const rise=v=>course+v*(BASE-course), lean=v=>.03+(FOOT-.05)*(1-v)**1.06;
-  function slab(u,v) {
-    const offset=lean(v);
-    return [(u-.5)*(width+2*offset),rise(v),z+offset];
-  }
-  patch(stonework,m.joint,1,6,(u,v)=>{ const p=slab(u,v); p[2]-=.036; p[1]-=.02; return p; });
-  box(stonework,m.recess,width,BASE-.04,.22,0,BASE/2,z-.09);
-  const along=[0,.012,.040,...Array.from({length:13},(_,i)=>.30+.4*i/12),.960,.988,1];
-  const up=[0,.012,.040,.30,...Array.from({length:12},(_,i)=>.56+.36*i/11),.960,.988,1];
-  const bevel=t=>-.012*(1-clamp(min(t,1-t)/.040))**1.6, tone=randomSource(Math.round(width*97)+Math.round((yaw+4)*31));
-  for (let i=0;i<n;i++) {
-    const shift=tone(), wear=.004*(tone()-.5), cup=.74, broad=width/n;
-    const at=(s,t)=>{
-      const [x,y,p]=slab((i+.0035+.993*s)/n,t);
-      // A dished seat is cut for the ring. The face is worn very slightly hollow.
-      const d=hypot((s-.5)*broad,(t-cup)*.62)/.092, seat=d<1 ? -.030*(1-d*d)**.7*smooth(1-d,0,.12) : 0;
-      const out=bevel(s)+bevel(t)+seat+wear-.0035*sin(PI*s)*sin(PI*t);
-      return [x,y+out*.68,p+out*.73];
-    };
-    patch(stonework,m.marble,along.length-1,up.length-1,(u,v)=>{
-      const s=along[Math.round(u*(along.length-1))], t=up[Math.round(v*(up.length-1))];
-      const [x,y,p]=at(s,t);
-      return [x,y,p,x*.48+shift*3,t*.32+shift];
-    });
-    // Brass seat, staple and tie-down ring, with the lashing up to the hem.
-    const [x,y,p]=at(.5,cup), tilt=PI/4.3;
-    const seat=loop(stonework,m.brass,.079,.0075,x,y+.024,p+.022,28); seat.rotation.x=-tilt;
-    const plate=cylinder(stonework,m.brass,.046,.040,.012,x,y+.004,p+.004,24); plate.rotation.x=PI/2-tilt;
-    wire(stonework,m.polished,[[x-.017,y+.002,p+.004],[x-.015,y+.036,p+.036],[x+.015,y+.036,p+.036],[x+.017,y+.002,p+.004]],.0062,14);
-    const ring=loop(stonework,m.polished,.047,.0078,x,y+.004,p+.050,30); ring.rotation.x=-tilt-.12;
-    for (const s of [-1,1]) wire(stonework,m.rope,[[x+s*.012,y+.046,p+.032],[x+s*.040,mix(y,BASE,.55)+.03,mix(p,z,.5)+.02],[x+s*.105,BASE+.055,z+.024]],.0065,12);
-    for (const s of [-1,1]) loop(stonework,m.brass,.012,.0035,x+s*.105,BASE+.058,z+.022,14);
-  }
-  // Course under the slabs, and the stitched hem that the cloth ends in.
-  const foot=FOOT+.045;
-  patch(stonework,m.marble,Math.ceil(width),4,(u,v)=>{
-    const [q,y]=[[foot,0],[foot,course-.010],[foot-.004,course-.003],[foot-.012,course],[foot-.09,course+.002]][Math.round(v*4)];
-    return [(u-.5)*(width+2*q),y,z+q,(u-.5)*width*.48,y+q*.5];
-  });
-  for (const s of [-1,1]) wire(stonework,m.rope,[[-a,BASE+.012+.010*s,z+.016],[0,BASE+.012+.010*s,z+.020],[a,BASE+.012+.010*s,z+.016]],.011,40);
+  buildFoundation(stonework,m,{a,z,yaw,isFront,stoneSide,yemeniSide,hijr},anchors);
+  // The hem is rolled over a cord. The lashings run up behind it.
+  for (const s of [-1,1]) wire(stonework,m.rope,[[-a,BASE+.016+.011*s,z+.019],[0,BASE+.016+.011*s,z+.023],[a,BASE+.016+.011*s,z+.019]],.012,40);
   batch(stonework);
+}
+
+// ---------------------------------------------------------------- Shadherwan
+// The published count is 36 slabs, 7 cm thick: 13 from the Yemeni corner to
+// the Black Stone, 15 along the back and 8 from the door to the next corner.
+// That leaves none under the door and the Multazam, which have a stepped base
+// here, and none on the side of the Hijr, which has its low step.
+//
+// A section runs from the floor to the hem as [distance from wall, height].
+// SLOPE is its inclined face, measured by arc length from the foot.
+const SLOPE=(()=>{
+  const from=[.532,.104], to=[.044,.492], length=hypot(from[0]-to[0],to[1]-from[1]);
+  const t=[(to[0]-from[0])/length,(to[1]-from[1])/length], n=[t[1],-t[0]], camber=l=>.010*sin(PI*clamp(l/length));
+  const at=(l,lift=0)=>{ const h=camber(l)+lift; return [from[0]+t[0]*l+n[0]*h,from[1]+t[1]*l+n[1]*h]; };
+  return {length,at,seat:.40,tilt:Math.atan2(-t[0],t[1])};
+})();
+// Depth of the round pocket against distance from its centre.
+const POCKET=[[0,.034],[.030,.034],[.056,.034],[.0645,.0335],[.0685,.030],[.0705,.010],[.0725,.0045],[.0765,.0012],[.083,0],[.100,0],[.124,0],[.150,0]];
+const pocketDepth=q=>{ for (let i=1;i<POCKET.length;i++) if (q<=POCKET[i][0]) {
+  const [a,p]=POCKET[i-1],[b,r]=POCKET[i]; return mix(p,r,(q-a)/(b-a)); } return 0; };
+const POCKET_LINES=[...POCKET.slice(1).map(([q])=>-q).reverse(),0,...POCKET.slice(1).map(([q])=>q)];
+const CROWN=[[.034,.499],[.016,.502],[-.012,.502]];
+const SLAB=[...[[.545,.004],[.545,.034],[.545,.062],[.545,.090],[.5435,.0975],[.5395,.1025]].map(p=>({p})),
+  ...[0,.010,.030,.060,.095,.135,.180,.215,...POCKET_LINES.map(q=>SLOPE.seat+q),.575,.600,.620,SLOPE.length].map(l=>({p:SLOPE.at(l),l})),
+  ...CROWN.map(p=>({p}))];
+// Two bevelled risers and a sloped cap, under the door and the Multazam.
+const STEPS=[[.545,.004],[.545,.022],[.545,.060],[.545,.110],[.545,.136],[.5425,.1455],[.536,.150],[.520,.1515],[.470,.153],[.420,.1545],
+  [.392,.155],[.386,.158],[.384,.170],[.384,.210],[.384,.262],[.3815,.2715],[.375,.276],[.360,.2775],[.315,.279],[.285,.280],
+  [.277,.284],[.262,.297],[.225,.332],[.175,.379],[.120,.429],[.075,.468],[.044,.492],...CROWN].map(p=>({p}));
+const STEP=[[.450,.004],[.450,.022],[.450,.060],[.450,.105],[.4475,.120],[.441,.128],[.430,.1305],[.400,.1315],[.300,.133],[.180,.135],
+  [.080,.136],[.035,.1365],[.010,.1365]].map(p=>({p}));
+
+function buildFoundation(g,m,{a,z,yaw,isFront,stoneSide,yemeniSide,hijr},anchors) {
+  const random=randomSource(Math.round(a*977)+Math.round((yaw+4)*131)), mottle=lattice(Math.round(yaw*50)+311);
+  // `left` and `right` say how an end finishes: a joint, a mitre round the
+  // corner of the building, or a free polished end.
+  let cut=1;
+  function course(rows,x0,x1,{left='joint',right='joint',ring=false,sheen=()=>0}={}) {
+    const seam=.0032, xc=(x0+x1)/2, shades=[], finish=[];
+    const tone=.945+.055*random(), warm=.012*(random()-.35), shift=[cut*.7548777+yaw,cut++*.5698403+a], flip=cut%2?1:-1, settle=.003*(random()-.5);
+    const start=o=>left==='mitre'?-a-o+seam*.7:x0+(left==='free'?0:seam), stop=o=>right==='mitre'?a+o-seam*.7:x1-(right==='free'?0:seam);
+    const edges=[0,.003,.009,.022,.045], inner=ring?.150:0, middle=ring?POCKET_LINES:[0];
+    const spans=ring?3:5, columns=[];
+    for (const d of edges) columns.push(o=>[start(o)+d,d,0]);
+    for (let i=1;i<spans;i++) columns.push(o=>{ const s=start(o); return [mix(s+.045,xc-inner,i/spans),9,0]; });
+    for (const q of middle) columns.push(()=>[xc+q,9,q]);
+    for (let i=spans-1;i>0;i--) columns.push(o=>{ const e=stop(o); return [mix(e-.045,xc+inner,i/spans),9,0]; });
+    for (const d of [...edges].reverse()) columns.push(o=>[stop(o)-d,-d-1e-9,0]);
+    const run=[0]; rows.forEach(({p},j)=>{ if (j) run.push(run[j-1]+hypot(p[0]-rows[j-1].p[0],p[1]-rows[j-1].p[1])); });
+    const nx=columns.length-1, ny=rows.length-1;
+    const point=(i,j,record)=>{
+      const {p,l}=rows[j], b=rows[max(0,j-1)].p, c=rows[min(ny,j+1)].p, k=hypot(c[0]-b[0],c[1]-b[1]);
+      const n=[(c[1]-b[1])/k,(b[0]-c[0])/k];
+      let [x,d]=columns[i](p[0]), [o,y]=p, depth=0;
+      if (ring && l!==undefined) {
+        let u=x-xc, v=l-SLOPE.seat;
+        const q=max(abs(u),abs(v));
+        if (q<.150) {
+          // Square grid lines close up into circles towards the pocket.
+          const f=mix(1,q/(hypot(u,v)||1),1-smooth(q,.083,.150));
+          u*=f; v*=f; depth=pocketDepth(q);
+          x=xc+u; [o,y]=SLOPE.at(SLOPE.seat+v);
+        }
+      }
+      const near=abs(d), open=d<9 && (d>=0?left:right)==='free';
+      const dip=near<9 ? (open?.006:.030)*(1-clamp(near/.003))+(near>0?.0030*(1-smooth(near,.002,.022)):0) : 0;
+      const grain=mottle(x*2.2+shift[0],run[j]*5+shift[1])-.5, wave=.0022*(mottle(x*3+9,run[j]*4)-.5);
+      const h=settle+wave-dip-depth;
+      if (record) {
+        const hem=max(0,.515-y)+max(0,o-.10)*3, seamed=1-smooth(near,.002,.016);
+        let light=tone*(1-.42*exp(-max(0,y-.034)/.026))*(1-.50*exp(-hem/.030))*(1-(open?.1:.28)*seamed)*(1-.55*smooth(depth,.002,.028));
+        // Dust and damp gather in the lowest hand's breadth of stone.
+        const grime=clamp((1-smooth(y,.045,.145))*(.55+1.1*grain)+.35*seamed+.45*smooth(depth,.004,.03)+.5*exp(-hem/.022));
+        light*=1+.030*grain;
+        // A re-entrant line lies at the back of each tread.
+        if (rows===STEPS) for (const [fo,fy] of [[.384,.155],[.281,.280]]) light*=1-.42*exp(-hypot(o-fo,y-fy)/.013);
+        shades.push(light*(1+warm-.09*grime),light*(1-.13*grime),light*(1-warm-.20*grime));
+        const use=smooth(y,.10,.30)*(.75+.5*mottle(x*1.4+3,y*3))+sheen(x);
+        finish.push(clamp(mix(.40,.22,clamp(use))+.40*max(seamed,1-smooth(y,.02,.12),smooth(depth,.002,.02)),.17,.66));
+      }
+      return [x,y+n[1]*h,z+o+n[0]*h,flip*x*.62+shift[0],run[j]*.62+shift[1]];
+    };
+    const face=patch(g,m.plinth,nx,ny,(u,v)=>point(Math.round(u*nx),Math.round(v*ny),true));
+    face.geometry.setAttribute('color',new THREE.Float32BufferAttribute(shades,3));
+    face.geometry.setAttribute('polish',new THREE.Float32BufferAttribute(finish,1));
+    // A free end shows the thickness of the block.
+    for (const [end,i] of [[left,0],[right,nx]]) if (end==='free') {
+      const side=i?1:-1, tint=[], rough=[];
+      const cap=patch(g,m.plinth,4,ny,(u,v)=>{
+        const j=Math.round(v*ny), [x,y,p]=point(i,j), t=side>0?u:1-u, back=mix(p,z-.012,t);
+        const c=tone*(1-.42*exp(-max(0,y-.034)/.026))*(1-.25*t); tint.push(c,c*.985,c*.96); rough.push(mix(.34,.60,exp(-y/.05)));
+        return [x,y,back,back*.62+shift[1],y*.62+shift[0]];
+      });
+      cap.geometry.setAttribute('color',new THREE.Float32BufferAttribute(tint,3));
+      cap.geometry.setAttribute('polish',new THREE.Float32BufferAttribute(rough,1));
+    }
+    if (ring) { const [o,y]=SLOPE.at(SLOPE.seat); anchor(xc,y,o,-SLOPE.tilt); }
+  }
+  function anchor(x,y,o,tilt) {
+    anchors.push(new THREE.Matrix4().makeRotationY(yaw).multiply(new THREE.Matrix4().makeTranslation(x,y,z+o))
+      .multiply(new THREE.Matrix4().makeRotationX(tilt)));
+  }
+  // Grout shows 13 mm down in every joint, in a strip behind it.
+  function grouting(rows,x,end) {
+    const line=rows.filter((_,j)=>j%3===0||j>rows.length-3).map(({p})=>p);
+    patch(g,m.grout,1,line.length-1,(u,v)=>{
+      const [o,y]=line[Math.round(v*(line.length-1))], at=end==='left' ? -a-o+.012+.02*u : end==='right' ? a+o-.032+.02*u : x+.024*(u-.5);
+      return [at,max(0,y-.013),z+max(-.004,o-.013)];
+    });
+  }
+  function run(rows,x0,x1,count,{left='joint',right='joint',...rest}={}) {
+    const step=(x1-x0)/count;
+    for (let i=0;i<count;i++) course(rows,x0+i*step,x0+(i+1)*step,{left:i?'joint':left,right:i<count-1?'joint':right,...rest});
+    for (let i=0;i<=count;i++) {
+      const end=i?i<count?'joint':right:left;
+      if (end!=='free') grouting(rows,x0+i*step,end==='mitre'?(i?'right':'left'):'');
+    }
+  }
+  box(g,m.recess,2*a,BASE-.04,.22,0,BASE/2,z-.125);
+  if (hijr) {
+    // The threshold of the old foundation, .13 m high and .45 m deep, and the
+    // dark course above it that carries the rings on this side.
+    run(STEP,-a,a,11,{left:'free',right:'free'});
+    for (let i=0;i<7;i++) box(g,m.granite,2*a/7-.005,BASE-.128,.05,(i-3)*2*a/7,(BASE+.128)/2,z-.005,.005);
+    for (let i=0;i<6;i++) anchor((i-2.5)*a/3,.245,.052,0);
+    for (let i=0;i<7;i++) { const stud=bead(g,m.brass,.017,(i-3)*a/3,.30,z+.021); stud.scale.z=.7; }
+  } else if (isFront) {
+    const door=-DOOR.x, near=door+1.20, corner=-a+.62;
+    // One return block turns the Black Stone corner.
+    run(SLAB,-a,corner,1,{left:'mitre',right:'free'});
+    run(STEPS,corner,near,4,{sheen:x=>.55*exp(-(((x-door)/.85)**2))});
+    run(SLAB,near,a,8,{left:'free',right:'free',ring:true});
+  } else run(SLAB,-a,a,stoneSide?13:15,{left:stoneSide?'mitre':'free',right:'mitre',ring:true});
+}
+
+// One tie-down: ferrule, seat, staple, ring, and two braided cords that rise
+// to the hem. X runs along the wall, Y up the slope and Z out of the stone.
+function buildAnchors(parent,m,anchors) {
+  const place=(geometry,x,y,z,rx=0,ry=0)=>geometry.applyMatrix4(new THREE.Matrix4().compose(new V(x,y,z),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx,ry,0)),new V(1,1,1)));
+  const lean=.35, staple=new THREE.TorusGeometry(.017,.0060,6,12,PI).scale(1,1.5,1).rotateX(PI/2).rotateY(0);
+  // The staple arches along the slope, so the ring can swing up and down.
+  staple.rotateZ(PI/2);
+  const brass=mergeGeometries([
+    place(new THREE.TorusGeometry(.0712,.0032,4,40),0,0,-.0045),
+    place(new THREE.CylinderGeometry(.044,.050,.007,26),0,-.010,-.031,PI/2),
+    place(staple,0,-.016,-.029),
+    place(new THREE.TorusGeometry(.049,.0082,8,36),0,.030,-.003,lean),
+    place(new THREE.SphereGeometry(.0075,7,5),.031,-.010,-.027), place(new THREE.SphereGeometry(.0075,7,5),-.031,-.010,-.027)
+  ]);
+  // Cast brass keeps its bright wear on top and dull oxide in the hollows.
+  const noise=lattice(83), at=brass.attributes.position, polish=[];
+  for (let i=0;i<at.count;i++) polish.push(clamp(.365+.24*(noise(at.getX(i)*60+7,at.getY(i)*60+at.getZ(i)*40)-.5)-1.6*at.getZ(i),.28,.45));
+  brass.setAttribute('polish',new THREE.Float32BufferAttribute(polish,1));
+  const strands=[];
+  for (const s of [-1,1]) {
+    const path=new THREE.CatmullRomCurve3([[s*.011,.074,.022],[s*.020,.110,.0195],[s*.034,.170,.0150],[s*.045,.222,.0100],[s*.050,.262,-.008]].map(p=>new V(...p)));
+    for (let k=0;k<3;k++) strands.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({length:45},(_,i)=>{
+      const t=i/44, a=t*TAU*7+k*TAU/3, p=path.getPoint(t);
+      return new V(p.x+.0040*cos(a),p.y,p.z+.0040*sin(a));
+    })),36,.0045,3));
+    // Whipped round the ring where the cord is made fast.
+    for (let i=0;i<4;i++) strands.push(place(new THREE.TorusGeometry(.0118,.0040,4,10),s*(.004+i*.0068),.0755-i*i*.0007,.0140,0,PI/2));
+  }
+  const root=group(parent,'Shadherwan • tie-down rings'), random=randomSource(5023), tint=new THREE.Color();
+  for (const [name,geometry,material] of [['Shadherwan • brass rings',brass,m.anchor],['Shadherwan • lashings',mergeGeometries(strands),m.braid]]) {
+    const mesh=new THREE.InstancedMesh(geometry,material,anchors.length);
+    mesh.name=name; mesh.castShadow=mesh.receiveShadow=true;
+    anchors.forEach((matrix,i)=>{
+      mesh.setMatrixAt(i,matrix);
+      if (material===m.anchor) mesh.setColorAt(i,tint.setRGB(.82+.18*random(),.80+.18*random(),.74+.22*random()));
+    });
+    root.add(mesh);
+    finishInstances(mesh,true);
+  }
 }
 
 // The leaves, their carved frame and the marble round it. The origin is the
@@ -714,77 +873,107 @@ function buildCurtain(parent,m,wind) {
   batch(fittings);
 }
 
-// Al-Hajar al-Aswad. A section is given by its distance from the centre of the
-// oval, 1 at the rim, and its height above the corner. The arris under it is
-// sharp at the rim and swells to a broad curve in the middle, so the silver
-// grows out of the building instead of sitting on it.
+// Al-Hajar al-Aswad. A section is given by its distance k from the centre of
+// the housing, 1 at the rim, and its height above the curve of the silk, so
+// the silver grows out of the cloth.
 function buildStone(parent,m) {
   const g = group(parent,'Hajar al-Aswad • silver surround',X,STONE,-Z,3*PI/4);
-  const RX=.238, RY=.352, noise=lattice(171);
-  // Slightly fuller below the middle and drawn in at the crown.
-  const full=(v,e)=>Math.sign(v)*abs(v)**e;
-  const outline=(a,k)=>[k*RX*full(cos(a),.86)*(1-.06*sin(a)), k*RY*full(sin(a),.94)*(1+.02*sin(a))];
-  const corner=(x,k)=>{ const c=mix(.17,.050,smooth(k,.42,1)); return sqrt(x*x+c*c)-c; };
-  const on=(a,k,lift)=>{ const [x,y]=outline(a,k); return [x,y,lift-corner(x,k)]; };
-  function section(material,profile,columns=160,wave) {
+  const RX=.205, RY=.275, noise=lattice(171);
+  // A beaten ovoid: broad below, drawn in at the crown, and not quite even.
+  const outline=(a,k)=>{
+    const c=cos(a), s=sin(a), uneven=1+.012*sin(2*a+.7)+.008*sin(3*a+2.1);
+    return [k*RX*uneven*c*(1-.17*s-.05*s*s)+k*.006*s, k*RY*uneven*(s+.05*(1-s*s))];
+  };
+  // Surface of the silk along the line that bisects the corner. The bowl
+  // stands 20 mm further out, clear of the cloth behind it.
+  const corner=(x,k,y=0)=>{
+    const turn=turnAt(STONE+y,true), lift=.020*(1-smooth(k,.80,.94));
+    return lift+(abs(x)<turn*Math.SQRT1_2 ? -turn*Math.SQRT2+sqrt(turn*turn-x*x) : -abs(x));
+  };
+  const on=(a,k,lift)=>{ const [x,y]=outline(a,k); return [x,y,lift+corner(x,k,y)]; };
+  function section(material,profile,columns=192,wave) {
     const curve=new THREE.CatmullRomCurve3(profile.map(([k,h])=>new V(k,h,0)),false,'centripetal');
     const rows=profile.length*4, points=curve.getPoints(rows), length=[0];
-    for (let i=1;i<=rows;i++) length.push(length[i-1]+hypot((points[i].x-points[i-1].x)*.3,points[i].y-points[i-1].y));
+    for (let i=1;i<=rows;i++) length.push(length[i-1]+hypot((points[i].x-points[i-1].x)*.25,points[i].y-points[i-1].y));
     const mesh=patch(g,material,columns,rows,(u,v)=>{
       const j=Math.round(v*rows), a=u*TAU, p=points[j];
-      return [...on(a,p.x,p.y+(wave?wave(a,p.x):0)),u*6,length[j]*3.4];
+      return [...on(a,p.x,p.y+(wave?wave(a,p.x):0)),u*5,length[j]*3.4];
     });
     closeSeam(mesh.geometry,columns,rows);
+    if (material.vertexColors) paint(mesh,i=>patina(points[Math.floor(i/(columns+1))].x,i%(columns+1)/columns*TAU));
     return mesh;
   }
-  const beat=(a,k)=>.0016*(noise(a*9+40,k*30)-.5);
-  // Hammered rim, turned under the cloth at its outer edge.
-  section(m.hammered,[[1.03,-.022],[1.035,.004],[1.015,.022],[.985,.031],[.950,.029],[.925,.018]],176,beat);
-  // A cove, then the wide burnished body swelling and dipping to the opening.
-  section(m.silver,[[.930,.019],[.900,.013],[.872,.017],[.830,.034],[.760,.054],[.680,.064],[.610,.060],
-    [.560,.047],[.530,.034]],176);
-  // Bevelled inner lip, returned into the cavity.
-  section(m.hammered,[[.536,.035],[.528,.046],[.508,.050],[.488,.044],[.478,.028],[.474,.004],[.470,-.030]],144,beat);
-  // Fine cords and the silver nails that hold the frame.
-  const cord=(k,h,r)=>wire(g,m.silver,Array.from({length:65},(_,i)=>on(i*TAU/64,k,h)),r,192);
-  cord(.915,.017,.0042); cord(.548,.045,.0034);
-  for (let i=0;i<22;i++) {
-    const [x,y,z]=on((i+.5)*TAU/22,.862,.022);
-    const nail=bead(g,m.silver,.0098,x,y,z); nail.scale.z=.62;
+  // The bowl hides part of the sky from itself, and tarnish stays wherever a
+  // hand never reaches: in the step, beside the cords and down the scoop.
+  function paint(mesh,tone) {
+    const n=mesh.geometry.attributes.position.count, colours=new Float32Array(3*n);
+    for (let i=0;i<n;i++) { const t=tone(i); colours.set([t,t*mix(.965,1,t),t*mix(.90,1,t)],3*i); }
+    mesh.geometry.setAttribute('color',new THREE.BufferAttribute(colours,3));
+    return mesh;
   }
-  // The cloth is cut to the oval and bound with a padded, corded edge.
-  wire(g,m.rope,Array.from({length:65},(_,i)=>on(i*TAU/64,1.085,.006)),.017,176);
-  const thread=Array.from({length:97},(_,i)=>{ const a=i*TAU/96; return on(a,1.085+.010*cos(a*48),.0225); });
-  wire(g,m.brass,thread,.0022,384);
+  const patina=(k,a)=>{
+    const groove=(at,width,depth)=>1-depth*exp(-(((k-at)/width)**2));
+    const smoke=.80+.32*(noise(cos(a)*3+k*9+5,sin(a)*3+k*6)-.5);
+    return clamp(smoke*mix(.20,1,smooth(k,.435,.68))*groove(.880,.018,.62)*groove(.506,.014,.40)*groove(1.066,.014,.5)*(k<.45?.8:1),.05,1);
+  };
+  const beat=(a,k)=>.0022*(noise(cos(a)*7+40,sin(a)*7+k*24)-.5)+.0011*(noise(cos(a)*19+4,sin(a)*19+k*50)-.5);
+  // Raised outer flange, beaten by hand and rolled over the edge of the silk.
+  section(m.hammered,[[1.062,-.010],[1.064,.006],[1.052,.019],[1.026,.028],[.985,.031],[.940,.029],[.905,.023],[.888,.015]],176,beat);
+  // Step, burnished swell, then a deep scoop that funnels in to the stone.
+  section(m.silver,[[.893,.015],[.880,.012],[.866,.018],[.852,.030],[.825,.043],[.780,.056],[.725,.064],[.670,.066],
+    [.618,.061],[.575,.050],[.540,.037],[.510,.026],[.485,.019]],176,(a,k)=>beat(a,k)*.45);
+  // Bevelled lip, turned down into the cavity.
+  section(m.hammered,[[.490,.018],[.482,.026],[.466,.029],[.450,.026],[.437,.018],[.428,.005],[.422,-.014],[.418,-.040]],128,(a,k)=>beat(a,k)*.6);
+  const cord=(k,h,r)=>paint(wire(g,m.silver,Array.from({length:97},(_,i)=>on(i*TAU/96,k,h)),r,144),()=>.80);
+  cord(.884,.018,.0036); cord(.494,.0215,.0030);
+  for (let i=0;i<24;i++) {
+    const [x,y,z]=on((i+.5)*TAU/24,.952,.031);
+    const nail=paint(bead(g,m.silver,.0072,x,y,z-.001),()=>.92); nail.scale.z=.6;
+  }
 
-  // Eight fragments bedded in dark paste, in one continuous worn surface.
-  const parts=[[-.044,.076,.049,.043,.4],[.038,.092,.047,.035,-.3],[.079,.030,.030,.045,.2],[.013,.018,.053,.047,.7],
-    [-.069,-.006,.036,.047,-.2],[-.030,-.070,.049,.038,.5],[.050,-.054,.042,.044,-.5],[.010,-.122,.044,.030,.1]];
-  const nx=132, ny=62, colours=[];
-  const bed=new THREE.Color(0x2a1a10), body=new THREE.Color(0x6e3426), dark=new THREE.Color(0x2c1614),
-    amber=new THREE.Color(0xc47a34), tint=new THREE.Color();
-  const mesh=patch(g,m.stone,nx,ny,(u,v)=>{
-    const a=u*TAU, k=.482*(1-v)**.92, [x,y]=outline(a,k);
-    let lift=-.024+.0065*(noise(x*70+9,y*70)-.5)+.003*(noise(x*190,y*190+5)-.5)+.012*smooth(k,.40,.482);
-    let cover=0, shade=.5;
-    parts.forEach(([px,py,rx,ry,turn],i)=>{
-      const c=cos(turn), s=sin(turn), dx=((x-px)*c+(y-py)*s)/rx, dy=((y-py)*c-(x-px)*s)/ry, angle=Math.atan2(dy,dx);
-      // Rounded polygons with broken, water-worn edges.
-      const reach=.90+.13*cos(angle*(3+i%3)+i)+.16*(noise(cos(angle)*1.7+i*7,sin(angle)*1.7+i*3)-.5);
-      const d=hypot(dx,dy)/reach, dome=smooth(1-d,0,.34);
-      if (dome<=0) return;
-      const crown=.019+.004*(i%3)+.006*(1-d*d)+.0055*(noise(x*48+i*11,y*48)-.5)+.0025*(noise(x*130,y*130+i)-.5);
-      const height=-.024+dome*crown;
-      if (height>lift) { lift=height; cover=dome; shade=.25+.75*((i*37)%8)/8; }
-    });
-    const seam=abs(noise(x*36+21,y*36+13)+.4*noise(x*90,y*90+8)-.72);
-    tint.copy(dark).lerp(body,clamp(.35*shade+.9*noise(x*30+3,y*30+17)-.1));
-    tint.lerp(amber,.62*max(0,1-seam*15)*(.4+.6*shade));
-    colours.push(...tint.lerp(bed,1-smooth(cover,.15,.75)).toArray());
-    return [x,y,lift-corner(x,k),x*7,y*7];
+  // The silk is cut to the oval, turned over a padded roll and stitched down
+  // with gold. Its outer edge lies flat on the wall.
+  section(m.rope,[[1.034,.004],[1.050,.015],[1.078,.0205],[1.110,.0185],[1.140,.0105],[1.160,.002],[1.168,-.008]],128);
+  const ribbon=(k,h,r,waves,sway,lift)=>wire(g,m.brass,Array.from({length:waves*8+1},(_,i)=>{
+    const t=i/(waves*8), a=t*TAU; return on(a,k+sway*cos(a*waves),h+lift*sin(a*waves)); }),r,waves*8);
+  // Two plies of laid thread along the silver, a zigzag, and an outer cord.
+  ribbon(1.066,.0205,.0024,64,.005,.0018); ribbon(1.066,.0205,.0024,64,-.005,-.0018);
+  ribbon(1.105,.0200,.0015,72,.018,0);
+  ribbon(1.139,.0125,.0021,64,.004,.0015); ribbon(1.139,.0125,.0021,64,-.004,-.0015);
+
+  // The bed: wax, musk and amber pressed in by thumb, higher at the silver.
+  const nx=120, ny=40;
+  const bed=(x,y,k)=>-.014+.0045*(noise(x*85+9,y*85)-.5)+.0020*(noise(x*230,y*230+5)-.5)+.012*smooth(k,.33,.43);
+  const paste=patch(g,m.paste,nx,ny,(u,v)=>{
+    const a=u*TAU, k=.432*(1-v), [x,y]=outline(a,k);
+    return [x,y,bed(x,y,k)+corner(x,k),x*5.5,y*5.5];
   });
-  closeSeam(mesh.geometry,nx,ny);
-  mesh.geometry.setAttribute('color',new THREE.Float32BufferAttribute(colours,3));
+  closeSeam(paste.geometry,nx,ny);
+
+  // Eight fragments, each a separate worn pebble: [x, y, half length, half
+  // width, turn, height]. Broken planes cut the dome, then hands round them.
+  const parts=[[-.026,.059,.0414,.0305,.45,.022],[.029,.067,.0302,.0237,-.35,.018],[.054,.020,.0213,.0350,.15,.019],[.008,.017,.0370,.0316,.65,.026],
+    [-.047,.006,.0246,.0350,-.2,.020],[-.026,-.045,.0403,.0294,.45,.023],[.032,-.038,.0336,.0316,-.5,.021],[.004,-.086,.0336,.0181,.12,.016]];
+  parts.forEach(([px,py,rx,ry,turn,height],n)=>{
+    const random=randomSource(2203+n*97), hue=random(), around=72, up=26, colours=[], c=cos(turn), s=sin(turn);
+    const planes=Array.from({length:7},()=>{ const a=random()*TAU, tilt=.25+.75*random(); return [cos(a)*tilt,sin(a)*tilt,.80+.42*random()]; });
+    const reach=a=>.95+.055*cos(a*(3+n%2)+n*1.9)+.022*cos(a*5+n)+.13*(noise(cos(a)*1.6+n*7,sin(a)*1.6+n*3)-.5);
+    const pebble=patch(g,m.stone,around,up,(u,v)=>{
+      const a=u*TAU, d=(1-v)**.80, q=d*reach(a), p=[q*cos(a),q*sin(a)];
+      let dome=sqrt(max(0,1-d**2.7));
+      // Smooth minimum of the dome and its chipped planes.
+      for (const [i,j,o] of planes) { const f=o-i*p[0]-j*p[1], e=max(0,.10-abs(dome-f))/.10; dome=min(dome,f)-e*e*.025; }
+      const x=px+rx*p[0]*c-ry*p[1]*s, y=py+rx*p[0]*s+ry*p[1]*c;
+      const rough=.0022*(noise(x*95+n*11,y*95)-.5)+.0010*(noise(x*260,y*260+n)-.5);
+      // The rim runs on down into the paste, so no edge can float.
+      const lift=bed(x,y,0)-.006*smooth(d,.90,1)+dome*height*.92+rough*(1-d*d);
+      const shade=(.50+.50*smooth(dome,.02,.55))*(.86+.28*hue);
+      colours.push(shade,shade*(.96+.05*hue),shade);
+      return [x,y,lift+corner(x,.2),x*5.5+n*.37,y*5.5+n*.61];
+    });
+    closeSeam(pebble.geometry,around,up);
+    pebble.geometry.setAttribute('color',new THREE.Float32BufferAttribute(colours,3));
+  });
   batch(g);
 }
 
@@ -1100,7 +1289,7 @@ function buildMaqam(parent,m) {
 function groundContact(parent) {
   const material = new THREE.ShaderMaterial({
     uniforms: {
-      halfSize:{value:new THREE.Vector2(X+FOOT+.045,Z+FOOT+.045)},
+      wall:{value:new THREE.Vector4(X,Z,FOOT+.045,.45)},
       maqam:{value:new V(MAQAM.x,MAQAM.z,MAQAM.radius)},
       hijr:{value:new V(HIJR.x,HIJR.radius,HIJR.thickness/2)}
     },
@@ -1111,10 +1300,12 @@ function groundContact(parent) {
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
       }`,
     fragmentShader:`varying vec2 p;
-      uniform vec2 halfSize;
+      uniform vec4 wall;
       uniform vec3 maqam, hijr;
       void main() {
-        float d=length(max(abs(p)-halfSize,0.));
+        // The Shadherwan on three sides, and the low step towards the Hijr.
+        float d=length(max(abs(p-vec2(.5*wall.z,0.))-vec2(wall.x+.5*wall.z,wall.y+wall.z),0.));
+        d=min(d,length(max(abs(p+vec2(wall.x+.5*wall.w,0.))-vec2(.5*wall.w,wall.y),0.)));
         float m=max(0.,length(p-maqam.xy)-maqam.z+.045);
         vec2 v=vec2(p.x-hijr.x,abs(p.y));
         float r=v.x<0. ? abs(length(v)-hijr.y) : length(v-vec2(0.,hijr.y));
@@ -1123,7 +1314,7 @@ function groundContact(parent) {
         float edge=.5+.5*sin(p.x*3.1+1.7*sin(p.y*2.3))*sin(p.y*2.7+p.x);
         float worn=.20*exp(-dist*(9.+6.*edge));
         gl_FragColor=vec4(.025,.02,.018,.39*exp(-5.*dist)+.14*exp(-dist*1.3)+.22*exp(-26.*d));
-        gl_FragColor.rgb+=vec3(.05,.032,.014)*worn*4.;
+        gl_FragColor.rgb+=vec3(.05,.036,.022)*worn*2.6;
         // A tight line under the outer curve of the Hijr wall.
         float outer=length(v)-hijr.y-hijr.z;
         if(v.x<0. && outer>-.1) gl_FragColor.a+=.36*exp(-6.*max(0.,outer));
@@ -1198,12 +1389,13 @@ export function buildKaaba(scene) {
     embroidery: windMaterial(m.embroidery, time)
   };
   const curtainWind = windMaterial(m.sitara, time, true);
-  const root=group(scene,'Kaaba precinct',0,0,0,KAABA.yaw);
+  const root=group(scene,'Kaaba precinct',0,0,0,KAABA.yaw), anchors=[];
   const kaaba=group(root,'Kaaba');
-  buildFace(kaaba,m,{width:2*X,depth:2*Z,yaw:PI,isFront:true,stoneSide:-1},wallWind);
-  buildFace(kaaba,m,{width:2*Z,depth:2*X,yaw:PI/2,stoneSide:1,yemeniSide:-1},wallWind);
-  buildFace(kaaba,m,{width:2*X,depth:2*Z,yaw:0,yemeniSide:1},wallWind);
-  buildFace(kaaba,m,{width:2*Z,depth:2*X,yaw:-PI/2},wallWind);
+  buildFace(kaaba,m,{width:2*X,depth:2*Z,yaw:PI,isFront:true,stoneSide:-1},wallWind,anchors);
+  buildFace(kaaba,m,{width:2*Z,depth:2*X,yaw:PI/2,stoneSide:1,yemeniSide:-1},wallWind,anchors);
+  buildFace(kaaba,m,{width:2*X,depth:2*Z,yaw:0,yemeniSide:1},wallWind,anchors);
+  buildFace(kaaba,m,{width:2*Z,depth:2*X,yaw:-PI/2,hijr:true},wallWind,anchors);
+  buildAnchors(kaaba,m,anchors);
   buildDoor(kaaba,m,curtainWind);
   buildStone(kaaba,m);
   buildRoof(kaaba,m);
