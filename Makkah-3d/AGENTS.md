@@ -8,7 +8,7 @@
 - `index.html`, `css/style.css`, and `js/main.js` provide the viewer shell, styles, and scene entry point.
 - `js/controls.js` handles surface-aware multi-floor raycast walking, Fly (`F`), and Overview (`C`).
 - `js/world.js` builds the courtyard and base world.
-- `js/kaaba.js` models the jacquard Kiswah with subtle wind cloth physics, Hijr Ismail, and Maqam Ibrahim.
+- `js/kaaba.js` models the Kaaba, its Kiswah with subtle wind cloth physics, Hijr Ismail, and Maqam Ibrahim. `js/kiswah.js` draws the weave, the embroidery and the chased gold of the door.
 - `js/riwaq.js` builds the three-tier inner arcades, coffered ceilings, chandeliers, and Zamzam stations.
 - `js/minarets.js` builds the monumental gates and minarets and integrates the detailed expansion prayer halls from `js/halls.js`, which cover the whole outer footprint. `js/nave.js` adds the raised King Abdullah nave to them.
 - `js/fittings.js` holds the shared micro-details: Quran shelves, rahals, Zamzam dispensers, crowd stanchions and recessed uplights.
@@ -35,7 +35,7 @@ Implemented for Three.js r187. The measurements below describe the Step 1 baseli
 - Use `configure` for sRGB albedo and pass false for linear data. Generated maps use trilinear mipmaps, linear magnification and up to 8× anisotropy. `sobelNormals` takes height samples in canvas row order and reverses the row gradient when flipY is disabled. Keep the normal and color transforms matched.
 - Packed linear ORM uses red for local cavity occlusion, green for roughness and blue for metal coverage. Cavity AO uses UV0, separate from any future baked lighting. Complete channels use scalar 1. Dielectrics use scalar metalness 0. The shared brushed finish modulates each metal's nominal roughness. `shareFinishSamples` reuses the roughness fetch in the r187 AO and mixed-metal chunks. Check those chunks after a Three.js upgrade. Keep GLB export in sync with these packed channels.
 - Mataf and Mas’a keep their original metre-based grout, paving boundaries and inlays. The filtered joint also controls roughness and recessed bevels. The Mas’a retains its existing analytic lamp and window reflections. Dark trim uses the existing vertex tint to select granite within the same batches. Abraj uses site-scale projection on instanced masonry, panel-varying dielectric glazing and the filtered courtyard probe. The canopy peaks and crescent lack UVs and use scalar PBR finishes.
-- The original jacquard, embroidery canvases and prayer-row motifs supply the textile data. Do not redraw their Arabic artwork. Preserve the seeded boulder sequence in `js/masa.js` independently of the outcrop texture. The upgraded brass and steel fittings use physical materials and share the reflection probe with the gold.
+- The prayer-row motifs supply the carpet data. The jacquard, embroidery and door artwork were redrawn on request in the Kaaba rebuild below and now live in `js/kiswah.js`. Do not redraw their Arabic again unless asked. Preserve the seeded boulder sequence in `js/masa.js` independently of the outcrop texture. The upgraded brass and steel fittings use physical materials and share the reflection probe with the gold.
 
 | Surface | Albedo | Normal | ORM |
 | --- | --- | --- | --- |
@@ -44,11 +44,14 @@ Implemented for Three.js r187. The measurements below describe the Step 1 baseli
 | Limestone and granite | 512 | 512 | 512 |
 | Safa and Marwah outcrops | 768 | 768 | 768 |
 | Silk jacquard | 2048 | 1024 | 1024 |
-| Hizam and Sitara | 2048 | 1024 | 2048 |
+| Hizam | 4096 × 2048 | 2048 × 1024 | 2048 × 1024 |
+| Sitara | 2048 × 4096 | 1024 × 2048 | 1024 × 2048 |
+| Lanterns, tablets and corner pieces | 2048 | 1024 | 1024 |
+| Chased gold of the door | 2048 | 2048 | 1024 |
 | Emerald carpet | 1024 | 512 | 512 |
 | Brushed metal | Material tint | — | 256 |
 
-Sizes are square pixels per map. The 2K embroidery coverage stays at artwork resolution. Relief uses a 2×2 average before Sobel filtering to limit shimmer. Sharp material boundaries come from the same surface fields. Shader-only joints, trim selection, projection and reflection effects remain specific to the viewer. Blender receives the underlying PBR maps.
+Single figures are square maps, in pixels. Relief uses a 2×2 average before Sobel filtering to limit shimmer. Sharp material boundaries come from the same surface fields. Shader-only joints, trim selection, projection and reflection effects remain specific to the viewer. Blender receives the underlying PBR maps.
 
 ### Verification and performance
 
@@ -309,6 +312,27 @@ The optimized version uses smaller relief maps, shared slab images and single OR
 - The high dove parties meet no solid part of the mosque: only the bounding boxes of the terrain and of the merged gate plaques overlap them.
 - All exports ran, the full complex at 186 MB. The sky beams are not exported.
 - Views gain about 110–130 draw calls and 0.35 million triangles, counting the shadow and mirror passes. In 8 alternating frame pairs at Night the Mataf took 4% longer (1814 and 1884 ms) and the tower view 9% (1138 and 1230 ms). **60 FPS on a laptop GPU remains unverified.**
+
+## v6.0 — Kaaba hero rebuild
+
+**Completed.** The Kaaba and its artwork were rebuilt on request. The Maqam, the Hijr wall, teleports, presets and the single cached shadow map are unchanged. The Hijr and its rope barriers moved 0.41 m outwards with the longer wall, so the walking lane keeps its width.
+
+- **Size** — `KAABA` is 12.86 × 11.03 × 13.10 m. In the local frame the door faces −Z, the Black Stone is at (+X, −Z) and the Hijr faces −X. `drape` turns the cloth round each corner on a 75 mm radius. Pieces that wrap a corner are drawn half on each wall and meet on its bisector.
+- **Shadherwan** — 56 separate slabs, .50 m high, on a low course. Each has rolled arrises, a dished seat, a brass ring and a lashing up to the hem. The contact mask has a tighter line at the foot.
+- **Black Stone** — `buildStone` centres it at 1.10 m. Its silver is swept over a corner section that is sharp at the rim and broad in the middle, so it grows out of the arris. The parts are a hammered rim, a cove, a burnished body with 22 nails, a bevelled lip and a cavity. The eight fragments and their dark paste are one height field with vertex colours. `surface('hammered')` and `surface('relic')` hold the finishes.
+- **Door** — `DOOR` holds 3.18 × 1.71 m, a sill at 2.22 m and a recess .50 m deep. `moulding` sweeps stepped, mitred frames. `PANELS` in `js/kiswah.js` places every panel for both the drawing and the geometry, so change it there only. Fifteen roundels stand on the splay. `chased` in `js/textures.js` turns one grey height drawing into colour, relief and ORM maps.
+- **Sitara** — `buildCurtain` parts it in a V over the door. The width lost at the opening goes into deeper pleats, and the wind is pinned at the rail.
+- **Kiswah** — Silk tint `#32323b` over a weave ground of 0.18 gives an albedo near `#111115`. Sheen is .9, sheen roughness .55 and sheen colour `#2c303a`. The belt is .95 m high with eight verse panels, used twice round the building. Lanterns, tablets, corner Surah al-Ikhlas squares, five “Allahu Akbar” drops over the stone and one vine band at the Yemeni corner hang below it. Keep the `Hizam • ` prefix on the material names: it selects the `belt` lamp type.
+- **Mizab** — 1.95 m clear of the wall, .26 m wide, with .23 m cheeks, an inscribed strip, four struts, a lip that rolls into a hanging tongue, and a pierced apron on the cloth.
+- **References** — The web pages themselves could not be opened from the build machine, so published figures come from search extracts, and the look from `refs/02`, `02b`, `02c`, `03a` and `03c`. Sources disagree on the height of the building and on the door (3.18 × 1.71 m or 3.1 × 1.9 m). One source measures the 2.22 m from the Shadherwan, not the floor. The stone height follows the usual 1.10 m, though 1.5 m is also published. One source counts 55 rings with none on the Hijr side, while the model repeats them on all four walls. Bezel size, fragment layout, door panel sizes and corner pieces are estimates. The verses suit the House and the pilgrimage but do not copy one dated cloth. The lettering is Amiri Naskh, not true Thuluth.
+
+### Kaaba checks
+
+- In headless Chromium with SwiftShader, all 14 view transforms matched the previous version. There are 935 mesh records and 810 instanced batches, all with valid bounds and uploaded matrices, and no invalid vertices in the precinct.
+- The Hijr lane, tawaf, the Maqam ring, hall routes, gate passages and both sa’i lanes were clear, and the Shadherwan stops the visitor. Close-ups of the stone, door, belt, Mizab and Shadherwan, and teleports `4` and `5`, rendered in all three modes without console errors.
+- Six further preset changes left 152 textures, 762 geometries and 194 programs. One light casts shadows, auto-update is off and the far plane is 2500 m.
+- The precinct rose from 429,000 to 639,000 triangles. In 6 alternating frame pairs at Night the Mataf showed no measurable slowdown (median 2056 and 2026 ms). The new artwork adds an estimated 110 MB of texture memory. **60 FPS on a laptop GPU remains unverified.**
+- The Kaaba GLB grew from 53.6 to 113 MB and the full complex from 186 to 249 MB, mostly from the larger artwork.
 
 ## Blender export
 

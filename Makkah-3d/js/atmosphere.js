@@ -449,7 +449,7 @@ function lampType({name, parent, material: m}) {
   if (name === 'Open octagonal minaret balconies' && plain) return 'ring';
   if (name === 'Twin floodlight masts' && plain) return 'flood';
   if (name.endsWith('emerald ribs') && m.emissive?.getHex() === 0x00ff58) return 'strip';
-  if (name === 'Hizam • Qandil • plaques' && parent?.name === 'Silk and embroidery') return 'belt';
+  if (name.startsWith('Hizam • ') && parent?.name === 'Silk and embroidery') return 'belt';
   if (parent?.name.startsWith('Maqam • ') && (color === 0xedb450 || color === 0xf0b84e)) return 'maqam';
   if (parent?.name === 'Hijr • brass lantern' && m.emissiveIntensity > 2) return 'lamp';
   if (m.name === 'Recessed gallery light') return 'cove';

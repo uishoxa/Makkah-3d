@@ -1,17 +1,25 @@
 import * as THREE from 'three';
-import { configure, surface, metal as brushedMetal, setCourtyardProbe } from './textures.js';
+import { surface, metal as brushedMetal, setCourtyardProbe } from './textures.js';
 import { finishInstances } from './instances.js';
 import { stanchions, STANCHION_HEIGHT } from './fittings.js';
+import { weaveMap, hizamMap, plaqueMap, curtainMap, doorFinish, medallion,
+  HIZAM, PLAQUES, DOOR_ART, PANELS } from './kiswah.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-// Stage 1 coordinates in metres. In the local frame the door faces -Z,
-// the Black Stone is at (+X,-Z), and the Hijr faces the -X wall.
+// Metres. In the local frame the door faces -Z, the Black Stone is at (+X,-Z)
+// and the Hijr faces the -X wall. The door wall is 12.86 m long, the wall of
+// the Hijr 11.03 m, and the roof stands 13.10 m above the Mataf.
 export const KAABA = Object.freeze({
-  width: 12.04, depth: 10.18, height: 13.1, yaw: THREE.MathUtils.degToRad(9)
+  width: 12.86, depth: 11.03, height: 13.1, yaw: THREE.MathUtils.degToRad(9)
 });
 const X = KAABA.width / 2, Z = KAABA.depth / 2, H = KAABA.height;
-const BASE = .64, DOOR_X = 2.38, THRESHOLD = 2.05;
+// The Shadherwan rises to BASE and its foot stands FOOT clear of the wall.
+const BASE = .50, FOOT = .50;
+// Bab al-Kaaba: 3.18 x 1.71 m, 2.22 m above the Mataf, in a recess .50 m deep.
+// The Multazam between the stone and the door is about two metres long.
+const DOOR = Object.freeze({x:3.20, sill:2.22, w:DOOR_ART.width, h:DOOR_ART.height, depth:.50, proud:.07});
+const STONE = 1.10;
 const HIJR = Object.freeze({ x: -X - 1.78, radius: 5.68, thickness: .90, height: 1.32 });
 const MAQAM = Object.freeze({ x: 1.72, z: -15.3, radius: .855, height: 3.45 });
 // Low rope barriers in precinct coordinates. The closed ring surrounds the
@@ -24,263 +32,27 @@ const BARRIERS = Object.freeze([
     return [MAQAM.x+MAQAM_RING*Math.sin(a),MAQAM.z+MAQAM_RING*Math.cos(a)];
   })},
   ...[-1,1].flatMap(s=>[
-    {points:[[-8.08,s*6.55],[-8.00,s*7.55],[-7.74,s*8.48]]},
-    {points:[[-5.94,s*6.32],[-5.96,s*7.38],[-6.10,s*8.38]]}
+    {points:[[-8.49,s*6.55],[-8.41,s*7.55],[-8.15,s*8.48]]},
+    {points:[[-6.35,s*6.72],[-6.37,s*7.68],[-6.51,s*8.58]]}
   ])
 ]);
 const PI = Math.PI, TAU = 2 * PI, V = THREE.Vector3;
-const { sin, cos, abs, max, min, hypot } = Math;
-const SIZE = 2048;
-const GOLD = '#ffc456', PALE = '#ffe59b', SILVER = '#f1f4f7', INK = '#09090c';
+const { sin, cos, abs, max, min, hypot, sqrt } = Math;
+const clamp = (x, a = 0, b = 1) => min(b, max(a, x));
+const smooth = (x, a = 0, b = 1) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const mix = (a, b, t) => a + (b - a) * t;
 
 function randomSource(seed) {
   return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
 }
-function canvas2d(size = SIZE) {
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  return c.getContext('2d', { willReadFrequently: true });
-}
-function texture(ctx, name, color = true) {
-  const t = new THREE.CanvasTexture(ctx.canvas);
-  t.name = name;
-  configure(t, color);
-  return t;
-}
-
-// Preserve Arabic joining and bidirectional shaping by drawing complete
-// phrases. These selections evoke the cloth, not a dated epigraphic survey.
-function script(ctx, text, x, y, w, h, color = GOLD, tilt = 0) {
-  ctx.save();
-  ctx.direction = 'rtl';
-  ctx.font = 'bold 140px "Noto Naskh Arabic", "Traditional Arabic", "Geeza Pro", "Times New Roman", serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-  const m = ctx.measureText(text);
-  const ascent = m.actualBoundingBoxAscent, descent = m.actualBoundingBoxDescent;
-  ctx.translate(x, y);
-  ctx.rotate(tilt);
-  ctx.scale(w / max(1, m.width), h / max(1, ascent + descent));
-  ctx.fillStyle = color;
-  if (color === GOLD || color === SILVER) {
-    ctx.strokeStyle = '#120e08';
-    ctx.lineWidth = 4;
-    ctx.strokeText(text,0,(ascent-descent)*.5);
-  }
-  ctx.fillText(text, 0, (ascent - descent) * .5);
-  ctx.restore();
-}
-
-function weaveMaps() {
-  const ctx = canvas2d();
-  ctx.fillStyle = '#383838';
-  ctx.fillRect(0,0,SIZE,SIZE);
-  const lines = ['لَا إِلَٰهَ إِلَّا اللَّهُ', 'مُحَمَّدٌ رَسُولُ اللَّهِ',
-    'سُبْحَانَ اللَّهِ وَبِحَمْدِهِ', 'سُبْحَانَ اللَّهِ الْعَظِيمِ'];
-  // Continuous chevrons on a 4 x 4 repeat. The varying thread direction
-  // changes the slope response in the normal reconstruction.
-  for (let j = -1; j <= 4; j++) {
-    for (let i = -1; i <= 4; i++) {
-      const x = i * 512, y = j * 512;
-      for (const d of [-1,1]) {
-        for (const [dy,width] of [[0,10],[18,4],[174,6],[193,13],[218,4],[482,7]]) {
-          ctx.strokeStyle = '#999999';
-          ctx.lineWidth = width;
-          ctx.beginPath(); ctx.moveTo(x,y+dy); ctx.lineTo(x+d*256,y+dy+159); ctx.stroke();
-        }
-        script(ctx, lines[(j + (d < 0 ? 5 : 4)) % 4], x+d*128, y+176,
-          262, 124, '#bdbdbd', d * .553);
-        script(ctx, 'اللَّهُ', x+d*128, y+427, 135, 120, '#a6a6a6', d*.553);
-      }
-      script(ctx, 'يَا حَيُّ', x, y+372, 98, 106, '#a6a6a6');
-      script(ctx, 'يَا قَيُّومُ', x+256, y+472, 111, 100, '#aaa');
-    }
-  }
-  const image = ctx.getImageData(0,0,SIZE,SIZE), pixels = image.data;
-  const rand = randomSource(721);
-  // Keep the exact jacquard lettering and chevrons. The thread tint
-  // supplies the fibre direction to the shared silk relief generator.
-  for (let y = 0, k = 0; y < SIZE; y++) {
-    for (let x = 0; x < SIZE; x++, k += 4) {
-      const thread = (((x+y)&3)<2 ? 9 : -9) + (rand()-.5)*19;
-      const tone = 72 + .82*(pixels[k]+thread);
-      pixels[k]=tone; pixels[k+1]=tone; pixels[k+2]=tone+3;
-    }
-  }
-  ctx.putImageData(image,0,0);
-  const map = texture(ctx, 'Kiswah • woven silk');
-  map.repeat.setScalar(1 / 1.84);
-  return map;
-}
-
-// Canvas embroidery tools, in atlas pixels. Borders are built out of
-// alternating chain stitches, leaves and concentric couched threads.
-function embroidery(ctx) {
-  function line(path, color = GOLD, width = 4) {
-    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke(path);
-  }
-  function frame(x,y,w,h,r = 0, color = GOLD, width = 5) {
-    const p = new Path2D();
-    p.roundRect(x,y,w,h,r);
-    line(p,color,width);
-  }
-  function flower(x,y,r,color = GOLD,n = 12) {
-    ctx.save(); ctx.translate(x,y);
-    ctx.strokeStyle = color; ctx.lineWidth = max(1.5,r * .05);
-    for (let i=0; i<n; i++) {
-      ctx.rotate(TAU/n);
-      ctx.beginPath(); ctx.ellipse(0,r*.57,r*.145,r*.41,0,0,TAU); ctx.stroke();
-    }
-    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(0,0,r*.15,0,TAU); ctx.fill();
-    ctx.restore();
-  }
-  function chain(x,y,w,h, count) {
-    const step = w/count;
-    for (let i=0; i<count; i++) {
-      ctx.save(); ctx.translate(x+(i+.5)*step,y);
-      for (const side of [-1,1]) {
-        ctx.beginPath(); ctx.ellipse(0,0,step*.6,h*.24,side*.42,0,TAU);
-        ctx.strokeStyle = side > 0 ? PALE : GOLD; ctx.lineWidth = max(2,h*.104); ctx.stroke();
-      }
-      ctx.restore();
-    }
-  }
-  function arabesque(x,y,w,h) {
-    ctx.save(); ctx.translate(x,y);
-    const count = Math.ceil(w/(h*.67)), step=w/count;
-    ctx.strokeStyle='#95602c'; ctx.lineWidth=max(1.4,h*.012);
-    for (let i=0;i<count;i++) {
-      ctx.beginPath();
-      const a=step*i;
-      ctx.moveTo(a,h*.5);
-      ctx.bezierCurveTo(a+step*.24,h*.08,a+step*.76,h*.94,a+step,h*.5);
-      ctx.stroke();
-      for (const side of [-1,1]) {
-        ctx.beginPath();
-        ctx.ellipse(a+step*.5,h*(.5+side*.231),step*.48,h*.13,side*.38,0,TAU);
-        ctx.stroke();
-        ctx.fillStyle='#c28c45';
-        ctx.beginPath(); ctx.arc(a+step*.5,h*(.5+side*.23),h*.026,0,TAU); ctx.fill();
-      }
-    }
-    ctx.restore();
-  }
-  function tablet(x,y,w,h,text,color = GOLD) {
-    const r = h*.38;
-    ctx.fillStyle = INK;
-    ctx.beginPath(); ctx.roundRect(x,y,w,h,r); ctx.fill();
-    arabesque(x+h*.39,y+16,w-h*.78,h-32);
-    frame(x,y,w,h,r,color,6);
-    frame(x+10,y+10,w-20,h-20,r-7,color,2.5);
-    for (const dx of [h*.27,w-h*.27]) flower(x+dx,y+h*.5,h*.135,color,8);
-    script(ctx,text,x+w*.5,y+h*.5,w-h*.94,h*.79,color);
-  }
-  function drop(x,y,w,h, silver = false) {
-    ctx.save(); ctx.translate(x,y); ctx.scale(w/400,h/600);
-    const c = silver ? SILVER : GOLD;
-    const shape = new Path2D('M0 12 C18 62 84 95 70 147 C218 237 251 482 0 587 C-251 482 -218 237 -70 147 C-84 95 -18 62 0 12Z');
-    ctx.fillStyle = INK; ctx.fill(shape); line(shape,c,10);
-    ctx.translate(0,36); ctx.scale(.90,.89); line(shape,c,5);
-    flower(0,110,30,c,8);
-    script(ctx,'اللَّهُ',0,242,166,152,c);
-    script(ctx,'أَكْبَرُ',0,402,215,146,c);
-    flower(0,512,18,c,8);
-    ctx.restore();
-  }
-  function square(x,y,w) {
-    ctx.save(); ctx.translate(x,y); ctx.scale(w/800,w/800);
-    for (let k=0; k<4; k++) {
-      frame(12+k*9,12+k*9,776-k*18,776-k*18,4,GOLD,k%2 ? 3 : 7);
-      flower(112,112,66);
-      ctx.translate(800,0); ctx.rotate(PI/2);
-    }
-    for (const r of [185,199,329,339,356]) {
-      const p=new Path2D(); p.arc(400,400,r,0,TAU); line(p,GOLD,5);
-    }
-    for (let k=0; k<24; k++) {
-      const a=k*TAU/24;
-      flower(400+262*cos(a),400+262*sin(a),54,GOLD,8);
-    }
-    script(ctx,'اللَّهُ',400,391,268,239,SILVER);
-    ctx.restore();
-  }
-  return { frame, flower, chain, tablet, drop, square };
-}
-
-const REGIONS = {
-  beltA:[0,0,2048,316], beltB:[0,326,2048,316],
-  panel:[8,660,1560,354], corner:[8,1050,950,950],
-  drop:[982,1040,644,972], qandil:[1640,1040,396,608]
-};
-
-// A seeded fine relief on the metallic threads breaks up uniform highlights.
-function stitch(ctx) {
-  const rand = randomSource(915);
-  const image=ctx.getImageData(0,0,SIZE,SIZE), data=image.data;
-  for (let y=0,k=0;y<SIZE;y++) {
-    for (let x=0;x<SIZE;x++,k+=4) {
-      if (data[k]<35) continue;
-      const f=.83 + rand()*.26 + ((x+y)%4<2 ? .052 : -.052);
-      data[k]*=f; data[k+1]*=f; data[k+2]*=f;
-    }
-  }
-  ctx.putImageData(image,0,0);
-}
-
-function ornamentMap() {
-  const ctx = canvas2d();
-  const { frame,chain,tablet,square,drop } = embroidery(ctx);
-  ctx.fillStyle = INK; ctx.fillRect(0,0,SIZE,647); ctx.fillRect(15,1057,936,936);
-  const inscriptions = [
-    'إِنَّ أَوَّلَ بَيْتٍ وُضِعَ لِلنَّاسِ لَلَّذِي بِبَكَّةَ مُبَارَكًا وَهُدًى لِلْعَالَمِينَ',
-    'فِيهِ آيَاتٌ بَيِّنَاتٌ مَقَامُ إِبْرَاهِيمَ وَمَنْ دَخَلَهُ كَانَ آمِنًا'
-  ];
-  for (const [i,y] of [0,326].entries()) {
-    for (const offset of [5,12,50,58,258,266,304,311])
-      frame(-8,y+offset,2064,1,0,GOLD,3);
-    for (const offset of [31,285]) chain(0,y+offset,2048,34,48);
-    tablet(133,y+68,1782,180,inscriptions[i]);
-    drop(68,y+68,120,180);
-    drop(1980,y+68,120,180);
-  }
-  tablet(20,674,1534,324,'لَا إِلَٰهَ إِلَّا اللَّهُ مُحَمَّدٌ رَسُولُ اللَّهِ');
-  square(15,1057,936);
-  drop(1304,1048,636,950);
-  drop(1838,1048,390,597);
-  stitch(ctx);
-  return texture(ctx,'Hizam • Qandil • plaques');
-}
-
-function curtainMap() {
-  const ctx = canvas2d();
-  ctx.scale(1,.5);
-  ctx.fillStyle = INK; ctx.fillRect(0,0,SIZE,4096);
-  const { frame, flower, chain, tablet, drop, square } = embroidery(ctx);
-  for (const i of [10,24,82,96,112]) frame(i,i,2048-2*i,4096-2*i,4,GOLD,6);
-  for (const y of [53,4043]) chain(54,y,1940,54,34);
-  for (const x of [53,1995]) {
-    ctx.save(); ctx.translate(x,54); ctx.rotate(PI/2); chain(0,0,3988,54,68); ctx.restore();
-  }
-  tablet(143,139,1762,257,'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ');
-  tablet(143,420,1762,286,'وَإِذْ جَعَلْنَا الْبَيْتَ مَثَابَةً لِلنَّاسِ وَأَمْنًا');
-  for (let i=0;i<4;i++) {
-    drop(365+i*440,719,386,539,true);
-    flower(365+i*440,1292,34);
-  }
-  tablet(141,1350,1766,226,'وَاتَّخِذُوا مِنْ مَقَامِ إِبْرَاهِيمَ مُصَلًّى');
-  frame(141,1604,1766,618,98,GOLD,12);
-  frame(157,1620,1734,586,92,SILVER,5);
-  script(ctx,'وَقُلْ رَبِّ أَدْخِلْنِي مُدْخَلَ صِدْقٍ',1024,1772,1628,243,SILVER);
-  script(ctx,'وَأَخْرِجْنِي مُخْرَجَ صِدْقٍ',1024,2050,1628,246,SILVER);
-  tablet(145,2250,1758,225,'وَاجْعَلْ لِي مِنْ لَدُنْكَ سُلْطَانًا نَصِيرًا');
-  for (const x of [140,1048]) {
-    square(x,2512,860);
-    for (let j=0;j<3;j++) {
-      tablet(x+8,3392+188*j,842,168,['يَا حَيُّ يَا قَيُّومُ','يَا رَحْمَٰنُ يَا رَحِيمُ','اللَّهُ أَكْبَرُ'][j]);
-    }
-  }
-  stitch(ctx);
-  return texture(ctx,'Sitara • silver and gold brocade');
+// Value noise on the unit lattice, for sculpting stone.
+function lattice(seed) {
+  const random = randomSource(seed), table = Float32Array.from({length:4096}, random);
+  const at = (i, j) => table[(((i % 64) + 64) % 64) * 64 + ((j % 64) + 64) % 64];
+  return (x, y) => {
+    const i = Math.floor(x), j = Math.floor(y), s = smooth(x - i), t = smooth(y - j);
+    return mix(mix(at(i, j), at(i + 1, j), s), mix(at(i, j + 1), at(i + 1, j + 1), s), t);
+  };
 }
 
 // A small HDR light probe for polished metal and glass. The bright ground,
@@ -334,19 +106,17 @@ function crystal(envMap) {
 function materials() {
   const envMap = courtyardProbe();
   setCourtyardProbe(envMap);
-  // Derive the silk finish from the original hand-authored jacquard.
-  const weave = weaveMaps();
-  const cloth = surface('silk', weave);
+  const cloth = surface('silk', weaveMap());
   const silk = new THREE.MeshPhysicalMaterial({
-    name:'Kiswah • charcoal silk', color:0x34343c, ...cloth,
-    envMap, envMapIntensity:.85, sheen:.85, sheenColor:0x2c303a,
+    name:'Kiswah • charcoal silk', color:0x32323b, ...cloth,
+    envMap, envMapIntensity:.85, sheen:.9, sheenColor:0x2c303a,
     sheenRoughness:.55, side:THREE.DoubleSide,
     // Faint light scattered inside the weave. It keeps shaded faces above the
     // ACES toe and is far too weak to read as a glow.
     emissive:0x222228, emissiveMap:cloth.map
   });
   // The weave map averages .18 on its ground, so this tint gives a ground
-  // albedo of #121216 with the jacquard about four times lighter.
+  // albedo of #111115 with the jacquard about four times lighter.
   silk.normalScale.setScalar(1.9);
   function brocade(map) {
     const mat = new THREE.MeshStandardMaterial({
@@ -371,20 +141,30 @@ function materials() {
   }
   const metal = (color,roughness=.24,metalness=.92) =>
     new THREE.MeshStandardMaterial({color,...brushedMetal(roughness,metalness,.82)});
+  const chasedGold = new THREE.MeshPhysicalMaterial({name:'Bab al-Kaaba • chased gold',...doorFinish(),
+    envMap,envMapIntensity:1.12,clearcoat:.25,clearcoatRoughness:.18});
+  chasedGold.normalScale.setScalar(1.15);
+  const planished = {...surface('hammered'),normalScale:new THREE.Vector2(1.7,1.7)};
   return {
-    silk, embroidery: brocade(ornamentMap()), sitara: brocade(curtainMap()),
+    silk, belt: brocade(hizamMap()), embroidery: brocade(plaqueMap()), sitara: brocade(curtainMap()),
+    chasedGold,
+    leaf: new THREE.MeshPhysicalMaterial({name:'Bab al-Kaaba • polished gold',color:0xffce70,
+      ...brushedMetal(.20,.98,1.12),clearcoat:.35,clearcoatRoughness:.12}),
     gold: metal(0xedb450,.186), brass: metal(0xb97a37,.33), line: metal(0x805129,.39),
-    // Cast silver under a thin lacquer. The coat keeps a tight highlight
-    // over the softer, hand-worked body.
-    silver: new THREE.MeshPhysicalMaterial({color:0xe6e9ee,...brushedMetal(.24,.98,1.05),
-      clearcoat:1,clearcoatRoughness:.07}),
+    // Al-Itar al-Fiddi. The body is burnished, the rim keeps its hammer marks.
+    silver: new THREE.MeshPhysicalMaterial({name:'Black Stone • burnished silver',color:0xcfd2d8,
+      ...brushedMetal(.16,1,.95),clearcoat:.6,clearcoatRoughness:.10}),
+    hammered: new THREE.MeshPhysicalMaterial({name:'Black Stone • hammered silver',color:0xdfe2e8,...planished,
+      envMap,envMapIntensity:1.05,roughness:.25,metalness:1,clearcoat:.45,clearcoatRoughness:.16}),
     polished: new THREE.MeshPhysicalMaterial({color:0xf0b84e,...brushedMetal(.20,.97,1.1),
       clearcoat:.8,clearcoatRoughness:.10}), bronze: metal(0x57351c,.39),
-    stone: new THREE.MeshPhysicalMaterial({color:0x1b1413,roughness:.27,envMap,envMapIntensity:.42,
-      clearcoat:.9,clearcoatRoughness:.12}),
+    // Worn glassy by centuries of touch. Colour comes from the vertices.
+    stone: new THREE.MeshPhysicalMaterial({name:'Al-Hajar al-Aswad',vertexColors:true,...surface('relic'),
+      roughness:.52,envMap,envMapIntensity:.80,clearcoat:.55,clearcoatRoughness:.22}),
     basalt: new THREE.MeshStandardMaterial({color:0xa48a70,roughness:.60,envMap,envMapIntensity:.25}),
     footprint: new THREE.MeshStandardMaterial({name:'Maqam footprint glow',color:0x5e4528,roughness:.5,side:THREE.DoubleSide,
       emissive:0xffb65e,emissiveIntensity:1.15}), recess: new THREE.MeshStandardMaterial({color:0x080709}),
+    rope: new THREE.MeshStandardMaterial({name:'Kiswah lashing',color:0x17161a,roughness:.88}),
     marble: new THREE.MeshStandardMaterial({...surface('slab'),envMap,envMapIntensity:.135}),
     granite: new THREE.MeshStandardMaterial({...surface('granite'),color:0x656166,envMap,envMapIntensity:.24}),
     joint: new THREE.MeshStandardMaterial({color:0x80776c,roughness:.65}),
@@ -458,9 +238,9 @@ function batch(root, keepIndices = false) {
   }
 }
 
-// General parametric patch, U right, V upward. Atlas rectangles are measured
-// from the top left. UV coordinates can also be supplied directly in metres.
-function patch(g,m,nx,ny,sample,region) {
+// General parametric patch, U right, V upward. An atlas is {w,h} in texels and
+// its regions are measured from the top left. Without one, UVs are in metres.
+function patch(g,m,nx,ny,sample,region,atlas) {
   const positions=[], uv=[], indices=[];
   for (let j=0;j<=ny;j++) {
     for (let i=0;i<=nx;i++) {
@@ -469,7 +249,7 @@ function patch(g,m,nx,ny,sample,region) {
       positions.push(x,y,z);
       if (region) {
         const [left,top,w,h] = region;
-        uv.push((left+s*w)/SIZE,1-(top+(1-t)*h)/SIZE);
+        uv.push((left+s*w)/atlas.w,1-(top+(1-t)*h)/atlas.h);
       } else uv.push(s,t);
       if (i && j) {
         const a=j*(nx+1)+i, b=a-nx-1;
@@ -484,6 +264,30 @@ function patch(g,m,nx,ny,sample,region) {
   geometry.computeVertexNormals();
   return put(g,geometry,m);
 }
+
+// Sweep a moulding along straight mitred sides. `outline` runs anticlockwise
+// seen from +Z. Each profile step is [inset, height], from the outside in.
+function moulding(g,m,outline,profile,closed=true) {
+  const n=outline.length, sides=closed?n:n-1, lanes=outline.map((p,i)=>{
+    const q=outline[(i+n-1)%n], r=outline[(i+1)%n];
+    const a=normal(q,p), b=normal(p,r);
+    const u=!closed&&i===0?b:!closed&&i===n-1?a:[a[0]+b[0],a[1]+b[1]];
+    const k=1/(u[0]*(closed||i?a[0]:b[0])+u[1]*(closed||i?a[1]:b[1]));
+    return [u[0]*k,u[1]*k];
+  });
+  function normal(p,q) { const d=hypot(q[0]-p[0],q[1]-p[1]); return [-(q[1]-p[1])/d,(q[0]-p[0])/d]; }
+  for (let i=0;i<sides;i++) {
+    const j=(i+1)%n, p=outline[i], q=outline[j], length=hypot(q[0]-p[0],q[1]-p[1]);
+    // Split every step so that flats stay flat and arrises stay crisp.
+    for (let k=1;k<profile.length;k++) {
+      patch(g,m,1,1,(u,v)=>{
+        const [inset,z]=profile[k-1+v], a=u?q:p, lane=u?lanes[j]:lanes[i];
+        return [a[0]+lane[0]*inset,a[1]+lane[1]*inset,z,u*length,k*.07+v*.05];
+      });
+    }
+  }
+}
+const rect=(x,y,w,h)=>[[x-w/2,y-h/2],[x+w/2,y-h/2],[x+w/2,y+h/2],[x-w/2,y+h/2]];
 
 // Use the same deformation for the lit mesh, its reflection and its shadow.
 // The three traveling harmonics are .34, .52 and .73 Hz. Their weights sum
@@ -550,30 +354,6 @@ function attachmentRamp(distance, width) {
   return [t * t * (3 - 2 * t), 6 * t * (1 - t) / width];
 }
 
-function wallPins(x, y, halfWidth, doorX) {
-  const [edge, edgeSlope] = attachmentRamp(halfWidth - abs(x) - .04, 1.14);
-  const [hem, hemSlope] = attachmentRamp(y - BASE - .045, 1.15);
-  const [top, topSlope] = attachmentRamp(9.22 - y, 2.42);
-  const heightWeight = hem * top;
-  const heightSlope = hemSlope * top - hem * topSlope;
-  const weight = edge * heightWeight;
-  const dx = -Math.sign(x) * edgeSlope * heightWeight;
-  const dy = edge * heightSlope;
-  if (doorX === undefined) return [weight, dx, dy];
-
-  // Hold the opening against its recessed frame while the cloth around it moves.
-  const horizontal = x - THREE.MathUtils.clamp(x, doorX - 1.04, doorX + 1.04);
-  const vertical = y - THREE.MathUtils.clamp(y, THRESHOLD, THRESHOLD + 3.64);
-  const distance = hypot(horizontal, vertical);
-  if (distance === 0) return [0, 0, 0];
-  const [opening, openingSlope] = attachmentRamp(distance - .025, .50);
-  return [
-    weight * opening,
-    dx * opening + weight * openingSlope * horizontal / distance,
-    dy * opening + weight * openingSlope * vertical / distance
-  ];
-}
-
 function pinWind(mesh, wind, pins, phase) {
   const geometry = mesh.geometry;
   const positions = geometry.attributes.position;
@@ -588,254 +368,503 @@ function pinWind(mesh, wind, pins, phase) {
   mesh.customDepthMaterial = wind.depth;
 }
 
-function buildFace(parent,m,width,depth,yaw,isFront,wind) {
+// The arris is a soft quarter round, as heavy silk turns a stone corner. Both
+// walls meet on its bisector, so pieces that wrap a corner line up exactly.
+const TURN = .075;
+function drape(x,y,z,a) {
+  const t=(abs(x)-(a-TURN))/TURN;
+  if (t<=0) return [x,y,z];
+  const angle=min(1,t)*PI/4, lift=TURN+z;
+  return [Math.sign(x)*(a-TURN+lift*sin(angle)),y,lift*cos(angle)-TURN];
+}
+
+function wallPins(x, y, halfWidth, doorX, stoneSide) {
+  const [edge, edgeSlope] = attachmentRamp(halfWidth - abs(x) - .04, 1.14);
+  const [hem, hemSlope] = attachmentRamp(y - BASE - .045, 1.15);
+  const [top, topSlope] = attachmentRamp(9.22 - y, 2.42);
+  let weight = edge * hem * top;
+  let dx = -Math.sign(x) * edgeSlope * hem * top;
+  let dy = edge * (hemSlope * top - hem * topSlope);
+  // Hold the cloth where it is cut round the door frame and the stone.
+  function hold(cx, cy, w, h, clear, reach) {
+    const horizontal = x - clamp(x, cx - w, cx + w), vertical = y - clamp(y, cy - h, cy + h);
+    const distance = hypot(horizontal, vertical);
+    const [open, slope] = attachmentRamp(distance - clear, reach);
+    dx = dx * open + (distance ? weight * slope * horizontal / distance : 0);
+    dy = dy * open + (distance ? weight * slope * vertical / distance : 0);
+    weight *= open;
+  }
+  if (doorX !== undefined) hold(doorX, DOOR.sill + 1.72, 1.36, 1.90, .025, .50);
+  if (stoneSide) hold(stoneSide * halfWidth, STONE, .30, .36, .02, .55);
+  return [weight, dx, dy];
+}
+
+const BELT_Y = 9.75, BELT = .95, UNDER = 8.60;
+const beltPiece = i => [(i%2)*HIZAM.w/2,Math.floor(i/2)*HIZAM.h/4,HIZAM.w/2,HIZAM.h/4];
+const plaqueAtlas = {w:PLAQUES.size,h:PLAQUES.size};
+
+// `stoneSide` and `yemeniSide` give the end of the wall, -1 or 1, where those
+// corners stand, or 0.
+function buildFace(parent,m,{width,depth,yaw,isFront=false,stoneSide=0,yemeniSide=0},wind) {
   const g = group(parent, isFront ? 'Northeast • door wall' : 'Kiswah face',0,0,0,yaw);
-  const a=width/2, z=depth/2, door=-DOOR_X;
+  const a=width/2, z=depth/2, door=-DOOR.x;
   const cloth = group(g,'Silk and embroidery',0,0,z);
   const stonework = group(g,'Stonework and attachments');
-  // Drape is constrained at the corners, hem, attachment band and roof.
+  // The silk hangs nearly flat from the belt and gathers into long soft flutes
+  // towards the hem and the corners. Seams between the loom widths pull in.
   function fold(x,y) {
-    const edge = min(1,max(0,(a-abs(x))*2.25));
-    const weight = min(1,abs(y-9.7)*.68,abs(y-BASE)*.92,(H-y)*1.8);
-    const q = x+.033*sin(y*1.13+x)+.044*sin(3*x+y*.6);
-    const pleat = .43*sin(q*11.3+y*.24)+.25*sin(q*18.27)+.22*sin(q*6.8-y*.31)
-      +.10*cos(q*31.4);
-    return edge * weight * (.048 + .047 * pleat) * (y>9.7 ? .41 : 1);
+    const edge=smooth(a-abs(x),.02,.42), fall=1-smooth(y,BASE,8.2);
+    let hold=edge*min(1,(y-BASE)*3.2+.12)*smooth(H-y,0,.7);
+    if (isFront) {
+      const dx=max(0,abs(x-door)-1.34), dy=max(0,abs(y-DOOR.sill-1.72)-1.90);
+      hold*=smooth(hypot(dx,dy),0,.45);
+    }
+    if (stoneSide) hold*=smooth(hypot(x-stoneSide*a,(y-STONE)*.85),.34,.80);
+    const q=x+.10*sin(y*.62+x*.9+yaw)+.05*sin(y*1.7-x*2.1);
+    const near=smooth(abs(x),a-2.4,a-.3);
+    const flute=.46*sin(q*5.1+yaw*3)+.27*sin(q*8.7+1.3+y*.17)+.17*sin(q*13.9-y*.23)+.10*sin(q*21.3);
+    const seam=max(0,1-abs((x/1.01+.5)-Math.round(x/1.01+.5))*26);
+    const amount=y>9.2 ? .30 : .30+.70*fall+.35*near*fall;
+    return hold*amount*(.036+.052*flute)-.006*seam*edge;
   }
   function panel(x0,x1,y0,y1) {
-    patch(cloth,wind.silk.surface,Math.ceil((x1-x0)*16),Math.ceil((y1-y0)*3.6),(u,v)=>{
-      const x=x0+(x1-x0)*u, y=y0+(y1-y0)*v;
-      return [x,y,fold(x,y),x,y];
+    const nx=Math.ceil((x1-x0)*17);
+    patch(cloth,wind.silk.surface,nx+(x1-x0>.5?8:0),Math.ceil((y1-y0)*4),(u,v)=>{
+      // Extra columns resolve the turn at a corner of the building.
+      const flat=x0+(x1-x0)*u, y=y0+(y1-y0)*v;
+      const d=max(0,a-abs(flat)), x=d<.24 ? Math.sign(flat)*(a-.24*(d/.24)**1.7) : flat;
+      return [...drape(x,y,fold(x,y),a),x,y];
     });
   }
-  // There is no fabric or infill across the door opening.
+  const left=door-1.33, right=door+1.33, low=DOOR.sill-.12, high=DOOR.sill+3.62;
   if (isFront) {
-    panel(-a,door-1.04,BASE,H); panel(door+1.04,a,BASE,H);
-    panel(door-1.04,door+1.04,BASE,THRESHOLD);
-    panel(door-1.04,door+1.04,THRESHOLD+3.64,H);
+    panel(-a,left,BASE,H); panel(right,a,BASE,H);
+    panel(left,right,BASE,low); panel(left,right,high,H);
   } else panel(-a,a,BASE,H);
 
-  function motif(name,x,y,w,h) {
-    patch(cloth,wind.embroidery.surface,max(12,Math.ceil(w*18)),max(8,Math.ceil(h*6)),(u,v)=>{
-      const px=x+(u-.5)*w, py=y+(v-.5)*h;
-      return [px,py,.034+fold(px,py)];
-    },REGIONS[name]);
+  // Embroidery stands proud on its cotton padding and follows every fold.
+  function motif(material,region,atlas,x,y,w,h,u0=0,u1=1) {
+    const nx=max(10,Math.ceil(w*(u1-u0)*20)), ny=max(6,Math.ceil(h*8));
+    patch(cloth,material,nx,ny,(u,v)=>{
+      const s=u0+(u1-u0)*u, px=x+(s-.5)*w, py=y+(v-.5)*h;
+      const rim=min(1,min(v,1-v)*ny);
+      return [...drape(px,py,.012+.016*rim+fold(px,py),a),s,v];
+    },region,atlas);
   }
-  motif('beltB',-a/2,9.78,a,1.01);
-  motif('beltA', a/2,9.78,a,1.01);
-  for (const side of [-1,1]) {
-    if (side < 0) motif('corner',side*(a-.47),8.43,.84,.84);
-    motif('qandil',side*(a-(side<0 ? 1.28 : .60)),8.45,.51,.74);
-    if (side < 0) for (let i=0;i<5;i++) motif('drop',side*(a-.42),7.18-i*1.17,.57,.86);
+  const plaque=(name,x,y,w,h,u0,u1)=>motif(wind.embroidery.surface,PLAQUES[name],plaqueAtlas,x,y,w,h,u0,u1);
+  // A piece centred on a corner shows its left half on the wall that ends there.
+  const wrap=(name,side,y,w,h)=>plaque(name,side*a,y,w,h,side>0?0:.5,side>0?.5:1);
+  const four=width/4;
+  for (let i=0;i<4;i++) motif(wind.belt.surface,beltPiece(i+(depth>width?4:0)),HIZAM,a-(i+.5)*four,BELT_Y,four,BELT);
+  for (const side of [-1,1]) wrap('samad',side,UNDER,.88,.86);
+  if (stoneSide) for (let i=0;i<5;i++) wrap('takbir',stoneSide,7.55-1.12*i,.58,.90);
+  if (yemeniSide) for (const [y0,y1] of [[9.06,9.275],[BASE+.30,8.12]]) {
+    const [bx,by,bw]=PLAQUES.band, scale=bw/.42, span=y1-y0, parts=Math.ceil(span*scale/2048);
+    for (let i=0;i<parts;i++) motif(wind.embroidery.surface,[bx,by,bw,span/parts*scale],plaqueAtlas,
+      yemeniSide*a,y0+(i+.5)*span/parts,.42,span/parts,yemeniSide>0?0:.5,yemeniSide>0?.5:1);
   }
+  const lamp=(name,x)=>plaque(name,x,UNDER,.50,.77);
   if (isFront) {
-    motif('panel',2.38,8.43,3.66,.78);
-    motif('qandil',.07,8.45,.51,.74);
+    lamp('living',-a+.86); lamp('glory',door+2.10); lamp('mercy',a-.92);
+    plaque('tabletA',(door+2.10+a-.92)/2,UNDER,a-.92-(door+2.10)-1.05,.78);
   } else {
-    const span=(width-3.55)*.5;
-    for (const s of [-1,1]) motif('panel',.32+s*(span*.5+.38),8.43,span,.76);
-    motif('qandil',.32,8.45,.50,.74);
+    lamp('glory',-a+.92); lamp('living',0); lamp('mercy',a-.92);
+    plaque('tabletA',(a-.92)/2,UNDER,a-.92-1.05,.78); plaque('tabletB',-(a-.92)/2,UNDER,a-.92-1.05,.78);
   }
   batch(cloth, true);
-  const pins = (x, y) => wallPins(x, y, a, isFront ? door : undefined);
+  const pins=(x,y)=>wallPins(x,y,a,isFront?door:undefined,stoneSide);
   for (const mesh of cloth.children) {
-    const material = mesh.material === wind.silk.surface ? wind.silk : wind.embroidery;
-    pinWind(mesh, material, pins, yaw);
+    const own=[wind.silk,wind.belt,wind.embroidery].find(w=>w.surface===mesh.material);
+    pinWind(mesh,own,pins,yaw);
   }
 
-  // Fine horizontal edging stands proud of the Hizam.
-  for (const y of [9.28,10.28]) {
-    box(stonework,m.gold,width+.032,.018,.022,0,y,z+.056,.005);
-    box(stonework,m.brass,width+.030,.007,.016,0,y+(y<10?.022:-.022),z+.052);
-  }
-
-  // Individual mitred Shadherwan slabs. The edge of each end slab expands
-  // at the bottom so adjacent sides meet along the diagonal.
-  const n = Math.round(width/.8);
-  const slope = .54;
+  // Shadherwan: separate blocks of marble laid on a low course. The end blocks
+  // widen towards the foot, so that two walls meet on a mitre.
+  const n = Math.round(width/.86), course=.055;
+  const rise=v=>course+v*(BASE-course), lean=v=>.03+(FOOT-.05)*(1-v)**1.06;
   function slab(u,v) {
-    const offset = .015+slope*(1-v);
-    return [(u-.5)*(width+2*offset),.105+v*(BASE-.105),z+offset];
+    const offset=lean(v);
+    return [(u-.5)*(width+2*offset),rise(v),z+offset];
   }
-  patch(stonework,m.joint,1,1,(u,v)=>{ const p=slab(u,v); p[2]-=.004; return p; });
-  box(stonework,m.recess,width,.60,.22,0,.32,z-.09);
-  // Each block is dressed with a rolled arris on all four sides. The rows of
-  // vertices bunch at the edge, so the bevel shades as a real chamfer.
-  const rows=[0,.010,.034,.5,.966,.990,1], relief=[-.012,-.004,0,0,0,-.004,-.012];
+  patch(stonework,m.joint,1,6,(u,v)=>{ const p=slab(u,v); p[2]-=.036; p[1]-=.02; return p; });
+  box(stonework,m.recess,width,BASE-.04,.22,0,BASE/2,z-.09);
+  const along=[0,.012,.040,...Array.from({length:13},(_,i)=>.30+.4*i/12),.960,.988,1];
+  const up=[0,.012,.040,.30,...Array.from({length:12},(_,i)=>.56+.36*i/11),.960,.988,1];
+  const bevel=t=>-.012*(1-clamp(min(t,1-t)/.040))**1.6, tone=randomSource(Math.round(width*97)+Math.round((yaw+4)*31));
   for (let i=0;i<n;i++) {
-    patch(stonework,m.marble,6,6,(u,v)=>{
-      const a=Math.round(u*6),b=Math.round(v*6);
-      const [x,y,p]=slab((i+.003+.994*rows[a])/n,rows[b]);
-      const lift=min(relief[a],relief[b])*.7;
-      return [x,y+lift,p+lift,x*.48+i*.18,rows[b]*.38];
+    const shift=tone(), wear=.004*(tone()-.5), cup=.74, broad=width/n;
+    const at=(s,t)=>{
+      const [x,y,p]=slab((i+.0035+.993*s)/n,t);
+      // A dished seat is cut for the ring. The face is worn very slightly hollow.
+      const d=hypot((s-.5)*broad,(t-cup)*.62)/.092, seat=d<1 ? -.030*(1-d*d)**.7*smooth(1-d,0,.12) : 0;
+      const out=bevel(s)+bevel(t)+seat+wear-.0035*sin(PI*s)*sin(PI*t);
+      return [x,y+out*.68,p+out*.73];
+    };
+    patch(stonework,m.marble,along.length-1,up.length-1,(u,v)=>{
+      const s=along[Math.round(u*(along.length-1))], t=up[Math.round(v*(up.length-1))];
+      const [x,y,p]=at(s,t);
+      return [x,y,p,x*.48+shift*3,t*.32+shift];
     });
-    // Tie-down ring in a dished brass socket just below the rim.
-    const [x,y,p]=slab((i+.5)/n,.80);
-    const plate = cylinder(stonework,m.brass,.074,.066,.016,x,y+.003,p+.003,20);
-    plate.rotation.x=PI/4;
-    const dish = cylinder(stonework,m.recess,.053,.053,.006,x,y+.010,p+.010,18);
-    dish.rotation.x=PI/4;
-    const stud = cylinder(stonework,m.brass,.017,.014,.05,x,y+.026,p+.026,12);
-    stud.rotation.x=PI/4;
-    const ring = loop(stonework,m.polished,.044,.0085,x,y+.010,p+.052,24);
-    ring.rotation.x=-PI/5;
+    // Brass seat, staple and tie-down ring, with the lashing up to the hem.
+    const [x,y,p]=at(.5,cup), tilt=PI/4.3;
+    const seat=loop(stonework,m.brass,.079,.0075,x,y+.024,p+.022,28); seat.rotation.x=-tilt;
+    const plate=cylinder(stonework,m.brass,.046,.040,.012,x,y+.004,p+.004,24); plate.rotation.x=PI/2-tilt;
+    wire(stonework,m.polished,[[x-.017,y+.002,p+.004],[x-.015,y+.036,p+.036],[x+.015,y+.036,p+.036],[x+.017,y+.002,p+.004]],.0062,14);
+    const ring=loop(stonework,m.polished,.047,.0078,x,y+.004,p+.050,30); ring.rotation.x=-tilt-.12;
+    for (const s of [-1,1]) wire(stonework,m.rope,[[x+s*.012,y+.046,p+.032],[x+s*.040,mix(y,BASE,.55)+.03,mix(p,z,.5)+.02],[x+s*.105,BASE+.055,z+.024]],.0065,12);
+    for (const s of [-1,1]) loop(stonework,m.brass,.012,.0035,x+s*.105,BASE+.058,z+.022,14);
   }
-  // Rounded coping where the cloth meets the stone, and a fine gilt line.
-  box(stonework,m.marble,width+.075,.046,.070,0,BASE-.012,z+.012,.018);
-  box(stonework,m.brass,width+.10,.010,.012,0,BASE-.046,z+.055,.003);
-  box(stonework,m.marble,width+1.11,.108,.566,0,.054,z+.272,.012);
-  box(stonework,m.recess,width+.04,.075,.08,0,BASE-.004,z-.013);
-  // Hem fastenings.
-  for (let i=0;i<2*n;i++)
-    bead(stonework,m.brass,.014,((i+.5)/(2*n)-.5)*width,BASE+.038,z+.016);
+  // Course under the slabs, and the stitched hem that the cloth ends in.
+  const foot=FOOT+.045;
+  patch(stonework,m.marble,Math.ceil(width),4,(u,v)=>{
+    const [q,y]=[[foot,0],[foot,course-.010],[foot-.004,course-.003],[foot-.012,course],[foot-.09,course+.002]][Math.round(v*4)];
+    return [(u-.5)*(width+2*q),y,z+q,(u-.5)*width*.48,y+q*.5];
+  });
+  for (const s of [-1,1]) wire(stonework,m.rope,[[-a,BASE+.012+.010*s,z+.016],[0,BASE+.012+.010*s,z+.020],[a,BASE+.012+.010*s,z+.016]],.011,40);
   batch(stonework);
 }
 
+// The leaves, their carved frame and the marble round it. The origin is the
+// middle of the threshold on the wall face, and +Z points out to the visitor.
 function buildDoor(parent,m,wind) {
-  const g = group(parent,'Bab al-Kaaba',DOOR_X,THRESHOLD,-Z,PI);
-  box(g,m.recess,2.08,3.65,.12,0,1.82,-.275);
-  for (const side of [-1,1]) {
-    box(g,m.brass,.112,3.71,.33,side*1.02,1.81,-.114,.014);
-    box(g,m.gold,.082,3.73,.085,side*.985,1.815,.024,.018);
-    const x = side*.484;
-    box(g,m.gold,.954,3.54,.095,x,1.80,-.113,.018);
-    for (let i=0;i<3;i++) {
-      const y=.64+1.15*i;
-      box(g,m.brass,.848,1.04,.035,x,y,-.065,.028);
-      box(g,m.gold,.785,.97,.044,x,y,-.041,.036);
-      for (const r of [.304,.271,.142]) loop(g,m.brass,r,.011,x,y,-.008);
-      for (let j=0;j<12;j++) {
-        const a=j*TAU/12;
-        const petal=bead(g,m.gold,.046,x+.204*sin(a),y+.204*cos(a),-.001);
-        petal.scale.y=1.66; petal.rotation.z=-a;
-      }
-      bead(g,m.gold,.093,x,y,.006).scale.z=.49;
-    }
-    for (let j=0;j<18;j++) bead(g,m.gold,.022,side*.897,.152+.194*j,-.01);
-    loop(g,m.bronze,.085,.015,side*.139,1.36,.066);
-    bead(g,m.gold,.042,side*.139,1.446,.06);
+  const g = group(parent,'Bab al-Kaaba',DOOR.x,DOOR.sill,-Z,PI);
+  const w=DOOR.w, h=DOOR.h, back=DOOR.proud-DOOR.depth, art=DOOR_ART, S=art.scale, atlas={w:art.size,h:art.size};
+  const splayW=.36, outer=w/2+splayW, crown=h+.34, foot=-.06;
+  // Leaf artwork is sampled by position, so relief and geometry always agree.
+  const leafUV=(x,y)=>[(x+w/2)*S/art.size,1-(h-y)*S/art.size];
+  function face(nx,ny,point) {
+    return patch(g,m.chasedGold,nx,ny,(u,v)=>{ const [x,y,z]=point(u,v); return [x,y,z,...leafUV(x,y)]; });
   }
-  box(g,m.gold,2.19,.116,.42,0,0,-.085,.021);
-  box(g,m.gold,2.19,.116,.39,0,3.6,-.142,.021);
+  box(g,m.recess,2.3,3.7,.05,0,1.72,back-.07);
+  for (const s of [-1,1]) {
+    const cx=s*w/4, half=w/4-.004;
+    // Panel fields sit 28 mm behind the stiles and rails.
+    face(2,2,(u,v)=>[cx+(u-.5)*2*half,.0+v*h,back-.028]);
+    const panels=Object.values(PANELS).sort((a,b)=>a[0]-b[0]), stile=(2*half-.66)/2;
+    for (const side of [-1,1]) face(1,1,(u,v)=>[cx+side*(half-stile/2)+(u-.5)*stile,v*h,back]);
+    let y0=0;
+    for (const [y,,ph] of [...panels,[h,0,0]]) {
+      const y1=y-ph/2, base=y0;
+      if (y1>base+.004) face(1,1,(u,v)=>[cx+(u-.5)*.66,mix(base,y1,v),back]);
+      y0=y+ph/2;
+    }
+    // Stepped frames round every panel, falling to the field.
+    for (const [y,pw,ph] of panels) {
+      const deep=ph>.3;
+      moulding(g,m.leaf,rect(cx,y,pw,ph),deep ?
+        [[-.016,back],[-.013,back+.015],[-.003,back+.017],[.003,back+.006],[.012,back+.004],[.016,back-.010],[.026,back-.012],[.030,back-.028]] :
+        [[-.010,back],[-.007,back+.010],[0,back+.010],[.006,back-.004],[.010,back-.027]]);
+    }
+    // Head arch in relief above the great roundel.
+    {
+      const [y,pw,ph]=PANELS.arch, x0=pw/2-.045, arch=[];
+      arch.push([-x0,-ph/2+.045],[-x0,.05]);
+      for (let i=1;i<=10;i++) { const t=i/10; arch.push([-x0*(1-t)**.62,.05+(ph/2-.10)*sin(t*PI/2)**1.25]); }
+      const curve=[...arch,...arch.slice(0,-1).reverse().map(([x,v])=>[-x,v])];
+      wire(g,m.leaf,curve.map(([x,v])=>[cx+x,y+v,back-.020]),.0095,90);
+      disc(cx,y-.10*ph,.180,.014,.024,0);
+    }
+    for (const [key,rays] of [['sun',32],['fatiha',0]]) disc(cx,PANELS[key][0],.283,.030,.026,rays);
+    // Eight-pointed star in the foot panel, stepped down into the field.
+    {
+      const [y]=PANELS.star, star=[];
+      for (let i=0;i<16;i++) { const a=-i*TAU/16, d=.216*(i%2?.765:1); star.push([cx+d*sin(a),y+d*cos(a)]); }
+      moulding(g,m.leaf,star,[[-.010,back-.028],[-.006,back+.002],[.002,back+.006],[.008,back-.006],[.014,back-.010],[.020,back-.034]]);
+      disc(cx,y,.100,.016,.020,0);
+      for (const qx of [-1,1]) for (const qy of [-1,1]) bead(g,m.leaf,.022,cx+qx*.262,y+qy*.198,back-.020).scale.z=.7;
+    }
+    // Kick rail, studs on the stiles, and the ring handle on its boss.
+    box(g,m.leaf,2*half,.075,.014,cx,.040,back+.006,.006);
+    for (let i=0;i<30;i++) bead(g,m.leaf,.0105,cx+s*(half-.030),.13+i*.1035,back+.002).scale.z=.75;
+    const kx=s*.205, ky=1.905, front=back+.024;
+    const boss=turned(g,m.leaf,[[0,.058],[.013,.057],[.020,.048],[.017,.036],[.030,.028],[.036,.014],[.050,.010],[.054,0]],28);
+    boss.rotation.x=PI/2; boss.position.set(kx,ky,back+.006);
+    const ring=loop(g,m.leaf,.078,.0115,kx,ky-.074,front+.014,48); ring.rotation.x=.10;
+    for (const a of [-2.4,-1.57,-.74]) { const b=bead(g,m.leaf,.018,kx+.078*cos(a),ky-.074+.078*sin(a),front+.014); b.scale.set(.8,.8,1); }
+  }
+  // Round plate raised on a rolled rim. It carries the drawing on a shallow dome.
+  function disc(cx,cy,r,rim,dome,rays) {
+    const mesh=patch(g,m.chasedGold,rays?128:72,9,(u,v)=>{
+      const t=1-v, a=u*TAU, q=r*t*(rays&&v<.25 ? 1+.022*cos(rays*a)*(1-v*4) : 1);
+      const lift=v<.12 ? -.026+(rim+.026)*(v/.12) : rim*.72+dome*sin(min(1,(v-.12)/.88)*PI/2)*.55;
+      const x=cx+q*cos(a), y=cy+q*sin(a);
+      return [x,y,back-.002+lift,...leafUV(x,y)];
+    });
+    closeSeam(mesh.geometry,rays?128:72,9);
+    const cord=loop(g,m.leaf,r*.945,.0062,cx,cy,back+rim*.98,rays?96:64); cord.scale.z=.8;
+  }
+  // The nose of the door: two heavy half-round bars that close on each other.
+  for (const s of [-1,1]) {
+    patch(g,m.leaf,12,1,(u,v)=>{
+      const a=PI*u; return [s*.0235-.0215*cos(a),.02+v*(h-.04),back+.004+.034*sin(a),u*.07,v*3];
+    });
+    for (let i=0;i<9;i++) for (const d of [-.018,0,.018])
+      loop(g,m.leaf,.0205,.0042,s*.0235,.16+i*.36+d,back+.006,20).rotation.x=PI/2;
+  }
+  // Lock: a square bar through two staples, with turned ends and a key plate.
+  const ly=PANELS.lock[0];
+  box(g,m.leaf,.60,.078,.066,0,ly,back+.058,.014);
+  for (const s of [-1,1]) {
+    box(g,m.leaf,.052,.128,.052,s*.165,ly,back+.034,.010);
+    const cap=turned(g,m.leaf,[[.034,0],[.044,.010],[.044,.022],[.030,.030],[.034,.044],[.026,.064],[0,.072]],24);
+    cap.rotation.z=-s*PI/2; cap.position.set(s*.292,ly,back+.058);
+    box(g,m.leaf,.012,.094,.080,s*.250,ly,back+.058,.004);
+  }
+  const plate=turned(g,m.leaf,[[0,.014],[.016,.014],[.020,.008],[.029,.007],[.031,0]],28);
+  plate.rotation.x=PI/2; plate.position.set(0,ly,back+.090);
+  box(g,m.recess,.006,.024,.004,0,ly,back+.1045);
+
+  // Splayed gold jambs and lintel. Six names stand on each side, three on top.
+  const depthOut=DOOR.proud-.012, bevelled=(q,v)=>[mix(w/2,outer,q),mix(back-.004,depthOut,q),v];
+  const strip=(region,u,v)=>[(region[0]+u*art.splay*S)/art.size,v];
+  for (const s of [-1,1]) {
+    const region=s>0?art.right:art.left;
+    patch(g,m.chasedGold,4,24,(u,v)=>{
+      const q=s>0?u:1-u, [x,z]=bevelled(q), y=mix(foot,mix(h,crown,q),v);
+      return [s*x,y,z,...strip(region,u,(y-art.bottom)/(art.top-art.bottom))];
+    });
+    for (let i=0;i<6;i++) stud(s,region,medallion(i));
+    // Beaded roll where the splay meets the leaf and where it meets the marble.
+    for (const [q,r] of [[.03,.011],[.97,.013]]) {
+      const [x,z]=bevelled(q);
+      wire(g,m.leaf,[[s*x,foot,z+.004],[s*x,1.6,z+.004],[s*x,mix(h,crown,q),z+.004]],r,2);
+    }
+  }
+  function stud(s,region,y) {
+    const mesh=patch(g,m.chasedGold,56,7,(u,v)=>{
+      const a=u*TAU, t=1-v, r=.136*t, across=r*cos(a), up=r*sin(a);
+      const lift=v<.16 ? .022*v/.16 : .016+.018*sin((v-.16)/.84*PI/2);
+      const q=.5+across/art.splay, [x,z]=bevelled(s>0?q:1-q);
+      return [s*(x-lift*.77),y+up,z+lift*.64,...strip(region,q,(y+up-art.bottom)/(art.top-art.bottom))];
+    });
+    closeSeam(mesh.geometry,56,7);
+  }
+  // The lintel artwork lies on its side in the atlas.
+  const [lx]=art.lintel, over=(x,q)=>[(lx+(1-q)*art.splay*S)/art.size,.5+x*S/art.size];
+  patch(g,m.chasedGold,20,4,(u,v)=>{
+    const half=mix(w/2,outer,v), x=(u-.5)*2*half;
+    return [x,mix(h,crown,v),mix(back-.004,depthOut,v),...over(x,v)];
+  });
+  for (let i=-1;i<=1;i++) {
+    const mesh=patch(g,m.chasedGold,56,7,(u,v)=>{
+      const a=u*TAU, r=.136*(1-v), x=i*.60+r*cos(a), q=.5+r*sin(a)/art.splay;
+      const lift=v<.16 ? .022*v/.16 : .016+.018*sin((v-.16)/.84*PI/2);
+      return [x,mix(h,crown,q)-lift*.77,mix(back-.004,depthOut,q)+lift*.64,...over(x,q)];
+    });
+    closeSeam(mesh.geometry,56,7);
+  }
+  for (const [q,r] of [[.03,.011],[.97,.013]]) {
+    const half=mix(w/2,outer,q), y=mix(h,crown,q), z=mix(back-.004,depthOut,q)+.004;
+    wire(g,m.leaf,[[-half,y,z],[0,y,z],[half,y,z]],r,2);
+  }
+  // Threshold: a gold sill on a marble step.
+  box(g,m.leaf,w+.06,.030,DOOR.depth-.02,0,-.012,back+DOOR.depth/2-.02,.008);
+  box(g,m.marble,2*outer+.20,.085,.30,0,-.072,DOOR.proud-.135,.014);
+  // White marble surround with a chamfer, a fillet and a carved ovolo.
+  const top=crown, side=outer;
+  moulding(g,m.marble,[[side+.115,-.115],[side+.115,top+.115],[-side-.115,top+.115],[-side-.115,-.115]],
+    [[0,-.02],[0,.030],[.010,.040],[.034,.040],[.038,.034],[.044,.034],[.050,DOOR.proud],[.084,DOOR.proud],[.094,DOOR.proud-.006],[.117,DOOR.proud-.030]],false);
+  for (let i=0;i<44;i++) for (const s of [-1,1]) bead(g,m.marble,.0135,s*(side+.0915),-.09+i*.0845,.040).scale.set(.62,1.25,.7);
+  for (let i=0;i<30;i++) bead(g,m.marble,.0135,(i-14.5)*.0845,top+.0915,.040).scale.set(1.25,.62,.7);
   batch(g);
 
-  const curtain = group(parent,'Sitara • parted embroidered silk',DOOR_X,0,-Z,PI);
-  const top=8.992,bottom=THRESHOLD+.028;
+  buildCurtain(parent,m,wind);
+}
+
+// Join the shading normals of the first and last columns of a closed patch.
+function closeSeam(geometry,nx,ny) {
+  const normals=geometry.attributes.normal, n=new V(), other=new V();
+  for (let j=0;j<=ny;j++) {
+    const a=j*(nx+1), b=a+nx;
+    n.fromBufferAttribute(normals,a).add(other.fromBufferAttribute(normals,b)).normalize();
+    normals.setXYZ(a,n.x,n.y,n.z); normals.setXYZ(b,n.x,n.y,n.z);
+  }
+}
+
+// The Sitara hangs whole from a rail under the belt to the head of the door.
+// Below that it is cut in two leaves, drawn aside so that the gold shows.
+function buildCurtain(parent,m,wind) {
+  const curtain = group(parent,'Sitara • parted embroidered silk',DOOR.x,0,-Z,PI);
+  const top=9.10, hem=2.68, half=1.70, slit=5.66;
   for (const side of [-1,1]) {
-    patch(curtain,wind.surface,48,88,(u,v)=>{
-      const s = side<0 ? 1-u : u;
-      const opening = max(0,1-v/.381)**1.2;
-      const x = side*(s*1.676+opening*(.975-.57*s));
-      const y = bottom+v*(top-bottom)+opening*(.28*s+.041*cos(21*s));
-      const depth = .141+.043*sin(23*s+v*1.73)+.021*sin(44*s-v*2)
-        +opening*(.237+.061*cos(18*s));
-      return [x,y,depth,(u+(side>0 ? 1 : 0))*.5,v];
+    patch(curtain,wind.surface,72,124,(u,v)=>{
+      const s=side<0 ? 1-u : u, y0=mix(hem,top,v), open=clamp((slit-y0)/(slit-hem));
+      const inner=1.02*open**.80, outer=half+.17*open**1.5, gather=1-(outer-inner)/half;
+      // The width lost to the opening goes into deeper pleats.
+      const phase=s*5+.10*sin(y0*1.3)+.04*side;
+      const pleat=sin(phase*TAU)*(.55+.45*s)+.30*sin(phase*2*TAU+1.1+y0*.4);
+      const flute=.012*sin(s*19+y0*.7)+.008*sin(s*33-y0*1.1);
+      const x=side*(mix(inner,outer,s)+.010*open*cos(phase*TAU));
+      const y=y0+open*(.10*(1-s)+.012*cos(phase*TAU));
+      const z=.150+flute*(1-gather)+pleat*(.006+.115*gather)+open*(.075-.035*s);
+      return [x,y,z,(u+(side>0 ? 1 : 0))*.5,v];
     });
   }
   batch(curtain, true);
-  // Both leaves use the same physical coordinates along their meeting seam.
   pinWind(curtain.children[0], wind, (_x, y) => {
-    const [weight, slope] = attachmentRamp(top - y - .035, top - bottom - .035);
+    const [weight, slope] = attachmentRamp(top - y - .035, top - hem - .035);
     return [weight, 0, -slope];
   }, 1.4);
-  box(curtain,m.brass,3.44,.054,.067,0,top,.142,.014);
+  // Rail, finials and the ties that carry the curtain.
+  const rail=cylinder(curtain,m.brass,.017,.017,2*half+.14,0,top+.012,.150,18); rail.rotation.z=PI/2;
+  for (const s of [-1,1]) bead(curtain,m.polished,.030,s*(half+.085),top+.012,.150);
+  for (let i=0;i<18;i++) loop(curtain,m.brass,.026,.0045,(i-8.5)*.196,top+.006,.150,18).rotation.y=PI/2;
+  const pinned=curtain.children[0], fittings=group(curtain,'Curtain rail');
+  for (const mesh of [...curtain.children]) if (mesh!==pinned && mesh.isMesh) fittings.attach(mesh);
+  batch(fittings);
 }
 
+// Al-Hajar al-Aswad. A section is given by its distance from the centre of the
+// oval, 1 at the rim, and its height above the corner. The arris under it is
+// sharp at the rim and swells to a broad curve in the middle, so the silver
+// grows out of the building instead of sitting on it.
 function buildStone(parent,m) {
-  const g = group(parent,'Hajar al-Aswad • silver surround',X,1.5,-Z,3*PI/4);
-  // Elliptic sections follow the arris, then roll back into the recess.
-  const sections = [[.348,.492,-.016],[.342,.49,.026],[.325,.47,.073],
-    [.289,.432,.117],[.235,.351,.146],[.172,.268,.131],[.132,.206,.086],
-    [.114,.179,.054],[.103,.161,.038]];
-  function oval(profile,material) {
-    const mesh = patch(g,material,96,profile.length-1,(u,v)=>{
-      const [rx,ry,d] = profile[Math.round(v*(profile.length-1))];
-      const x=cos(u*TAU)*rx;
-      return [x,ry*sin(u*TAU),d-abs(x)*min(1,rx*3)];
+  const g = group(parent,'Hajar al-Aswad • silver surround',X,STONE,-Z,3*PI/4);
+  const RX=.238, RY=.352, noise=lattice(171);
+  // Slightly fuller below the middle and drawn in at the crown.
+  const full=(v,e)=>Math.sign(v)*abs(v)**e;
+  const outline=(a,k)=>[k*RX*full(cos(a),.86)*(1-.06*sin(a)), k*RY*full(sin(a),.94)*(1+.02*sin(a))];
+  const corner=(x,k)=>{ const c=mix(.17,.050,smooth(k,.42,1)); return sqrt(x*x+c*c)-c; };
+  const on=(a,k,lift)=>{ const [x,y]=outline(a,k); return [x,y,lift-corner(x,k)]; };
+  function section(material,profile,columns=160,wave) {
+    const curve=new THREE.CatmullRomCurve3(profile.map(([k,h])=>new V(k,h,0)),false,'centripetal');
+    const rows=profile.length*4, points=curve.getPoints(rows), length=[0];
+    for (let i=1;i<=rows;i++) length.push(length[i-1]+hypot((points[i].x-points[i-1].x)*.3,points[i].y-points[i-1].y));
+    const mesh=patch(g,material,columns,rows,(u,v)=>{
+      const j=Math.round(v*rows), a=u*TAU, p=points[j];
+      return [...on(a,p.x,p.y+(wave?wave(a,p.x):0)),u*6,length[j]*3.4];
     });
-    // Join the shading normals across the duplicated UV seam.
-    const normals=mesh.geometry.attributes.normal;
-    const n=new V(),other=new V();
-    for(let j=0;j<profile.length;j++) {
-      const a=j*97,b=a+96;
-      n.fromBufferAttribute(normals,a).add(other.fromBufferAttribute(normals,b)).normalize();
-      normals.setXYZ(a,n.x,n.y,n.z); normals.setXYZ(b,n.x,n.y,n.z);
-    }
-    mesh.material.side=THREE.DoubleSide;
+    closeSeam(mesh.geometry,columns,rows);
+    return mesh;
   }
-  oval(sections,m.silver);
-  // Al-Itar al-Fiddi: a raised outer cord, a beaded inner cord and rivets,
-  // all following the same ellipse folded round the corner of the building.
-  const rim=(rx,ry,d,t)=>{
-    const x=cos(t)*rx;
-    return [x,ry*sin(t),d-abs(x)*min(1,rx*3)];
-  };
-  for (const [rx,ry,d,width] of [[.336,.480,.048,.0115],[.262,.392,.137,.0085],[.126,.196,.084,.0075]])
-    wire(g,m.silver,Array.from({length:49},(_,i)=>rim(rx,ry,d,i*TAU/48)),width,144);
-  for (let i=0;i<56;i++) bead(g,m.silver,.0082,...rim(.300,.440,.108,i*TAU/56));
-  for (let i=0;i<12;i++) bead(g,m.silver,.0145,...rim(.218,.330,.150,(i+.5)*TAU/12)).scale.z=.6;
-  oval([[.108,.166,.044],[.10,.152,.045],[.085,.127,.040]],m.bronze);
-  const core = bead(g,m.stone,.113,0,0,.023);
-  core.scale.set(1,1.46,.27);
-  const rand = randomSource(171);
-  for (const [x,y,r] of [[-.029,.083,.044],[.033,.092,.031],[.018,.024,.048],
-    [-.041,.009,.043],[.045,-.038,.033],[-.025,-.061,.042],[.009,-.1,.026]]) {
-    const beadMesh=bead(g,m.stone,r,x,y,.043);
-    const pos=beadMesh.geometry.attributes.position;
-    for(let i=0;i<pos.count;i++) {
-      const f=.91+.18*rand();
-      pos.setXYZ(i,pos.getX(i)*f,pos.getY(i)*f,pos.getZ(i)*f);
-    }
-    beadMesh.scale.set(1,1.16,.44);
-    beadMesh.rotation.z=rand()*PI;
+  const beat=(a,k)=>.0016*(noise(a*9+40,k*30)-.5);
+  // Hammered rim, turned under the cloth at its outer edge.
+  section(m.hammered,[[1.03,-.022],[1.035,.004],[1.015,.022],[.985,.031],[.950,.029],[.925,.018]],176,beat);
+  // A cove, then the wide burnished body swelling and dipping to the opening.
+  section(m.silver,[[.930,.019],[.900,.013],[.872,.017],[.830,.034],[.760,.054],[.680,.064],[.610,.060],
+    [.560,.047],[.530,.034]],176);
+  // Bevelled inner lip, returned into the cavity.
+  section(m.hammered,[[.536,.035],[.528,.046],[.508,.050],[.488,.044],[.478,.028],[.474,.004],[.470,-.030]],144,beat);
+  // Fine cords and the silver nails that hold the frame.
+  const cord=(k,h,r)=>wire(g,m.silver,Array.from({length:65},(_,i)=>on(i*TAU/64,k,h)),r,192);
+  cord(.915,.017,.0042); cord(.548,.045,.0034);
+  for (let i=0;i<22;i++) {
+    const [x,y,z]=on((i+.5)*TAU/22,.862,.022);
+    const nail=bead(g,m.silver,.0098,x,y,z); nail.scale.z=.62;
   }
+  // The cloth is cut to the oval and bound with a padded, corded edge.
+  wire(g,m.rope,Array.from({length:65},(_,i)=>on(i*TAU/64,1.085,.006)),.017,176);
+  const thread=Array.from({length:97},(_,i)=>{ const a=i*TAU/96; return on(a,1.085+.010*cos(a*48),.0225); });
+  wire(g,m.brass,thread,.0022,384);
+
+  // Eight fragments bedded in dark paste, in one continuous worn surface.
+  const parts=[[-.044,.076,.049,.043,.4],[.038,.092,.047,.035,-.3],[.079,.030,.030,.045,.2],[.013,.018,.053,.047,.7],
+    [-.069,-.006,.036,.047,-.2],[-.030,-.070,.049,.038,.5],[.050,-.054,.042,.044,-.5],[.010,-.122,.044,.030,.1]];
+  const nx=132, ny=62, colours=[];
+  const bed=new THREE.Color(0x2a1a10), body=new THREE.Color(0x6e3426), dark=new THREE.Color(0x2c1614),
+    amber=new THREE.Color(0xc47a34), tint=new THREE.Color();
+  const mesh=patch(g,m.stone,nx,ny,(u,v)=>{
+    const a=u*TAU, k=.482*(1-v)**.92, [x,y]=outline(a,k);
+    let lift=-.024+.0065*(noise(x*70+9,y*70)-.5)+.003*(noise(x*190,y*190+5)-.5)+.012*smooth(k,.40,.482);
+    let cover=0, shade=.5;
+    parts.forEach(([px,py,rx,ry,turn],i)=>{
+      const c=cos(turn), s=sin(turn), dx=((x-px)*c+(y-py)*s)/rx, dy=((y-py)*c-(x-px)*s)/ry, angle=Math.atan2(dy,dx);
+      // Rounded polygons with broken, water-worn edges.
+      const reach=.90+.13*cos(angle*(3+i%3)+i)+.16*(noise(cos(angle)*1.7+i*7,sin(angle)*1.7+i*3)-.5);
+      const d=hypot(dx,dy)/reach, dome=smooth(1-d,0,.34);
+      if (dome<=0) return;
+      const crown=.019+.004*(i%3)+.006*(1-d*d)+.0055*(noise(x*48+i*11,y*48)-.5)+.0025*(noise(x*130,y*130+i)-.5);
+      const height=-.024+dome*crown;
+      if (height>lift) { lift=height; cover=dome; shade=.25+.75*((i*37)%8)/8; }
+    });
+    const seam=abs(noise(x*36+21,y*36+13)+.4*noise(x*90,y*90+8)-.72);
+    tint.copy(dark).lerp(body,clamp(.35*shade+.9*noise(x*30+3,y*30+17)-.1));
+    tint.lerp(amber,.62*max(0,1-seam*15)*(.4+.6*shade));
+    colours.push(...tint.lerp(bed,1-smooth(cover,.15,.75)).toArray());
+    return [x,y,lift-corner(x,k),x*7,y*7];
+  });
+  closeSeam(mesh.geometry,nx,ny);
+  mesh.geometry.setAttribute('color',new THREE.Float32BufferAttribute(colours,3));
   batch(g);
 }
 
 function buildRoof(parent,m) {
   const g = group(parent,'Roof • marble paving and parapet');
   const deck = H-.49;
-  box(g,m.joint,2*X,.18,2*Z,0,deck-.101,0);
-  for (let i=0;i<9;i++) for (let j=0;j<8;j++) {
-    const dx=2*X/9,dz=2*Z/8;
-    box(g,m.marble,dx-.009,.051,dz-.009,(i-4)*dx,deck-.025,(j-3.5)*dz);
+  box(g,m.joint,2*X-.3,.18,2*Z-.3,0,deck-.101,0);
+  for (let i=0;i<10;i++) for (let j=0;j<9;j++) {
+    const dx=(2*X-.3)/10,dz=(2*Z-.3)/9;
+    box(g,m.marble,dx-.009,.051,dz-.009,(i-4.5)*dx,deck-.025,(j-4)*dz);
   }
   for (const side of [-1,1]) {
-    box(g,m.marble,2*X-.06,.436,.37,0,H-.27,side*(Z-.213),.023);
-    box(g,m.marble,.37,.436,2*Z-.06,side*(X-.213),H-.27,0,.023);
-    box(g,m.silk,2*X,.081,.407,0,H-.0405,side*(Z-.2035),.023);
-    box(g,m.silk,.407,.081,2*Z-.814,side*(X-.2035),H-.0405,0,.023);
-    for (let i=-8;i<=8;i++) {
-      loop(g,m.brass,.04,.006,i*.64,H-.127,side*(Z-.406),16);
-      loop(g,m.brass,.04,.006,side*(X-.406),H-.127,i*.53,16).rotation.y=PI/2;
-    }
+    box(g,m.marble,2*X-.12,.436,.37,0,H-.27,side*(Z-.240),.023);
+    box(g,m.marble,.37,.436,2*Z-.12,side*(X-.240),H-.27,0,.023);
+    box(g,m.silk,2*X-.10,.081,.42,0,H-.0405,side*(Z-.245),.030);
+    box(g,m.silk,.42,.081,2*Z-.86,side*(X-.245),H-.0405,0,.030);
+    for (let i=-9;i<=9;i++) loop(g,m.brass,.04,.006,i*.65,H-.127,side*(Z-.434),16);
+    for (let i=-8;i<=8;i++) loop(g,m.brass,.04,.006,side*(X-.434),H-.127,i*.62,16).rotation.y=PI/2;
   }
   batch(g);
-  const spout = group(parent,'Mizab al-Rahma',-X,H-.64,0,-PI/2);
-  box(spout,m.polished,.31,.055,2.05,0,0,.97,.014);
-  for (const s of [-1,1]) {
-    // Upright cheek, outward bevelled flange and rolled brass lip.
-    box(spout,m.polished,.034,.237,2.05,s*.143,.095,.97,.012);
-    const flange=box(spout,m.polished,.105,.022,2.07,s*.186,.226,.97,.009);
-    flange.rotation.z=s*.52;
-    box(spout,m.brass,.030,.030,2.10,s*.231,.252,.97,.013);
-    box(spout,m.brass,.014,.022,2.04,s*.166,.022,.97,.005);
-    for (let i=0;i<17;i++)
-      bead(spout,m.polished,.024,s*.163,.112,.095+.113*i);
-    for (let i=0;i<8;i++)
-      box(spout,m.brass,.008,.092,.150,s*.1625,.108,.150+.226*i,.004);
-    wire(spout,m.brass,[[s*.31,.59,-.12],[s*.245,.415,.41],[s*.154,.21,.89]],.014);
-    // Scrolled return at the mouth.
-    loop(spout,m.brass,.040,.012,s*.170,-.030,2.005,20).rotation.y=PI/2;
+}
+
+// Mizab al-Rahmah: 1.95 m of trough clear of the wall, .26 m wide with cheeks
+// .23 m high. Its lip rolls over into a hanging tongue.
+function buildSpout(parent,m) {
+  const spout = group(parent,'Mizab al-Rahma',-X,H-.60,0,-PI/2);
+  const wide=.13, tall=.23, reach=1.95, thick=.016;
+  // Section from the outer edge of one flange, round the trough, to the other.
+  const wall=[[wide+.052,tall+.026],[wide+.055,tall+.012],[wide+.046,tall+.004],[wide+.010,tall-.018],[wide,tall-.040],
+    [wide,.030],[wide-.008,.006],[wide-.026,-.006]];
+  const outer=[...wall,...wall.map(([x,y])=>[-x,y]).reverse()];
+  const lining=[[wide+.052,tall+.026],[wide+.030,tall+.022],[wide-thick,tall-.022],[wide-thick,.034],[wide-.042,.014]];
+  const inner=[...lining,...lining.map(([x,y])=>[-x,y]).reverse()].reverse();
+  for (const section of [outer,inner]) {
+    for (let i=1;i<section.length;i++) patch(spout,m.polished,1,12,(u,v)=>{
+      const [x,y]=section[i-1+u];
+      return [x,y+.012*(1-v),-.10+v*(reach+.10),u*.1,v*2];
+    });
   }
-  box(spout,m.brass,.242,.012,2,0,.034,.97);
-  // Al-lisan, the hanging tongue, tapers to a point in three layers.
-  for (const [w0,h0,y0,zz,mat] of [[.300,.200,-.085,1.990,m.polished],[.246,.170,-.235,1.994,m.polished],[.196,.150,-.105,2.018,m.brass]])
-    box(spout,mat,w0,h0,.040,0,y0,zz,.016);
-  bead(spout,m.polished,.082,0,-.335,1.996).scale.set(1.1,.95,.32);
-  bead(spout,m.brass,.026,0,-.425,1.998);
-  for (const x of [-.086,0,.086]) bead(spout,m.polished,.019,x,-.105,2.040);
-  patch(spout,m.embroidery,8,8,(u,v)=>[(u-.5)*.68,v*.75-.67,.052],REGIONS.drop);
+  for (const s of [-1,1]) {
+    // Inscribed cheek panels, a rolled lip, beads and moulded bands.
+    const [ax,ay,aw,ah]=DOOR_ART.spout, size=DOOR_ART.size;
+    patch(spout,m.chasedGold,8,1,(u,v)=>{
+      const along=s>0?1-u:u;
+      return [s*(wide+.0045),mix(.040,tall-.052,v),mix(.10,reach-.12,along),(ax+u*aw)/size,1-(ay+(1-v)*ah)/size];
+    });
+    for (const y of [.034,tall-.046]) wire(spout,m.leaf,[[s*(wide+.005),y,.02],[s*(wide+.005),y,1],[s*(wide+.005),y,reach]],.0058,4);
+    wire(spout,m.leaf,[[s*(wide+.054),tall+.022,-.06],[s*(wide+.054),tall+.020,1],[s*(wide+.054),tall+.018,reach+.01]],.0125,4);
+    for (let i=0;i<34;i++) bead(spout,m.leaf,.0088,s*(wide+.040),tall-.004,.05+i*.0565);
+    for (const z of [.055,reach-.075]) box(spout,m.leaf,.014,tall-.03,.030,s*(wide+.003),tall/2-.004,z,.005);
+    // Raking struts from the parapet, held by collars.
+    wire(spout,m.polished,[[s*.40,.62,-.10],[s*.385,.575,.10],[s*.300,.44,.62],[s*(wide+.066),tall+.040,1.30]],.0135,40);
+    bead(spout,m.leaf,.026,s*(wide+.064),tall+.036,1.30); bead(spout,m.leaf,.022,s*.395,.60,.02);
+    wire(spout,m.polished,[[s*.36,-.30,.055],[s*.32,-.16,.24],[s*.21,-.055,.46],[s*.07,-.012,.62]],.0105,30);
+    bead(spout,m.leaf,.020,s*.07,-.010,.62);
+  }
+  // Lip and tongue in one sheet: over the edge, down, and in to a rounded tip.
+  const roll=.115, drop=.33, path=t=>{
+    const bend=.42;
+    if (t<bend) { const a=t/bend*PI/2; return [.004-roll*(1-cos(a)),reach-.02+roll*sin(a)]; }
+    return [.004-roll-(t-bend)/(1-bend)*drop,reach-.02+roll];
+  };
+  for (const [scale,lift,material] of [[1,0,m.polished],[.80,.011,m.chasedGold]]) for (const face of [1,-1]) {
+    if (face<0 && lift) continue;
+    patch(spout,material,14,40,(u,v)=>{
+      const t=1-v, start=lift ? .46 : 0, k=mix(start,lift ? .955 : 1,t), [y,z]=path(k), q=(u-.5)*2*face;
+      // The tongue flares a little, then closes in a round end.
+      const tip=clamp((k-.80)/.20), half=wide*scale*(1+.10*sin(k*PI))*sqrt(max(0,1-tip*tip*.985));
+      const x=q*half, dish=.010*q*q;
+      return [x,y,z+face*.006+lift+dish*(k>.42?1:0),.5+x*.5*.28,.93+(1-t)*.05];
+    });
+  }
+  const rim=Array.from({length:41},(_,i)=>{
+    const t=i/20-1, k=1-abs(t)*.58, [y,z]=path(k), tip=clamp((k-.80)/.20);
+    return [Math.sign(t)*wide*(1+.10*sin(k*PI))*sqrt(max(0,1-tip*tip*.985)),y,z+.014];
+  });
+  wire(spout,m.leaf,rim,.0085,120);
+  turned(spout,m.leaf,[[0,-.066],[.010,-.060],[.017,-.044],[.010,-.028],[.020,-.016],[.013,0],[0,.004]],20).position.set(0,.004-roll-drop-.002,reach-.02+roll+.008);
+  // The pierced gold apron on the wall behind it, refs/03a.
+  patch(spout,m.embroidery,22,14,(u,v)=>[(u-.5)*1.50,mix(-.70,.17,v),.075+.012*sin(u*PI)],PLAQUES.mizab,plaqueAtlas);
   batch(spout);
 }
 
@@ -1071,7 +1100,7 @@ function buildMaqam(parent,m) {
 function groundContact(parent) {
   const material = new THREE.ShaderMaterial({
     uniforms: {
-      halfSize:{value:new THREE.Vector2(X+.55,Z+.55)},
+      halfSize:{value:new THREE.Vector2(X+FOOT+.045,Z+FOOT+.045)},
       maqam:{value:new V(MAQAM.x,MAQAM.z,MAQAM.radius)},
       hijr:{value:new V(HIJR.x,HIJR.radius,HIJR.thickness/2)}
     },
@@ -1093,7 +1122,7 @@ function groundContact(parent) {
         // Damp, foot-worn band where washing water dries against the stone.
         float edge=.5+.5*sin(p.x*3.1+1.7*sin(p.y*2.3))*sin(p.y*2.7+p.x);
         float worn=.20*exp(-dist*(9.+6.*edge));
-        gl_FragColor=vec4(.025,.02,.018,.39*exp(-5.*dist)+.14*exp(-dist*1.3));
+        gl_FragColor=vec4(.025,.02,.018,.39*exp(-5.*dist)+.14*exp(-dist*1.3)+.22*exp(-26.*d));
         gl_FragColor.rgb+=vec3(.05,.032,.014)*worn*4.;
         // A tight line under the outer curve of the Hijr wall.
         float outer=length(v)-hijr.y-hijr.z;
@@ -1108,7 +1137,7 @@ function groundContact(parent) {
 
 function collisionModel(root) {
   const c=cos(KAABA.yaw), s=sin(KAABA.yaw);
-  const plinth=.555;
+  const plinth=FOOT+.045;
   const lanternAngles=[-1.408,0,1.408];
   function contains(p,r) {
     return abs(c*p.x-s*p.z)<X+plinth+r && abs(s*p.x+c*p.z)<Z+plinth+r;
@@ -1165,18 +1194,20 @@ export function buildKaaba(scene) {
   const time = { value: 0 };
   const wallWind = {
     silk: windMaterial(m.silk, time),
+    belt: windMaterial(m.belt, time),
     embroidery: windMaterial(m.embroidery, time)
   };
   const curtainWind = windMaterial(m.sitara, time, true);
   const root=group(scene,'Kaaba precinct',0,0,0,KAABA.yaw);
   const kaaba=group(root,'Kaaba');
-  buildFace(kaaba,m,2*X,2*Z,PI,true,wallWind);
-  buildFace(kaaba,m,2*Z,2*X,PI/2,false,wallWind);
-  buildFace(kaaba,m,2*X,2*Z,0,false,wallWind);
-  buildFace(kaaba,m,2*Z,2*X,-PI/2,false,wallWind);
+  buildFace(kaaba,m,{width:2*X,depth:2*Z,yaw:PI,isFront:true,stoneSide:-1},wallWind);
+  buildFace(kaaba,m,{width:2*Z,depth:2*X,yaw:PI/2,stoneSide:1,yemeniSide:-1},wallWind);
+  buildFace(kaaba,m,{width:2*X,depth:2*Z,yaw:0,yemeniSide:1},wallWind);
+  buildFace(kaaba,m,{width:2*Z,depth:2*X,yaw:-PI/2},wallWind);
   buildDoor(kaaba,m,curtainWind);
   buildStone(kaaba,m);
   buildRoof(kaaba,m);
+  buildSpout(kaaba,m);
   buildHijr(root,m);
   buildMaqam(root,m);
   groundContact(root);

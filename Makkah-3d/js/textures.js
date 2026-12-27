@@ -20,14 +20,14 @@ export function configure(texture, color = true, repeat = true) {
   texture.anisotropy = anisotropy;
   return texture;
 }
-function canvas(n) {
+function canvas(w, h=w) {
   const c = document.createElement('canvas');
-  c.width = c.height = n;
+  c.width = w; c.height = h;
   return c.getContext('2d', {willReadFrequently: true});
 }
-function image(name, bytes, n, color = false) {
-  const ctx = canvas(n);
-  ctx.putImageData(new ImageData(bytes, n, n), 0, 0);
+function image(name, bytes, w, color = false, h = w) {
+  const ctx = canvas(w, h);
+  ctx.putImageData(new ImageData(bytes, w, h), 0, 0);
   const texture = configure(new THREE.CanvasTexture(ctx.canvas), color);
   texture.name = name;
   return texture;
@@ -77,10 +77,12 @@ const TAU = 2*Math.PI;
 // One height field and one linear occlusion/roughness/metalness image.
 // Dielectrics use the scalar zero and need no extra metalness sampler.
 // These are local cavities, sampled on UV0 along with the recesses.
-function layers(name, base, height, orm, strength, ao=true, mixed=false) {
-  const packed = image(name+' • ORM',orm,Math.sqrt(orm.length/4));
-  const size = Math.sqrt(height.length);
-  const normalMap = image(name+' • relief',sobelNormals(height,size,size,strength),size);
+// `aspect` is width over height, for the artwork that is not square.
+function layers(name, base, height, orm, strength, ao=true, mixed=false, aspect=1) {
+  const across = count => Math.round(Math.sqrt(count*aspect));
+  const w = across(orm.length/4), n = across(height.length);
+  const packed = image(name+' • ORM',orm,w,false,orm.length/4/w);
+  const normalMap = image(name+' • relief',sobelNormals(height,n,height.length/n,strength),n,false,height.length/n);
   for (const t of [normalMap,packed]) {
     t.repeat.copy(base.repeat);
     t.wrapS=base.wrapS; t.wrapT=base.wrapT;
@@ -175,26 +177,17 @@ function stone(kind) {
 // Keep the existing artwork and every row/atlas UV. The actual laid threads
 // define the metal boundary. Never use an independently generated stencil.
 function cloth(kind, map) {
-  const gold=kind==='brocade', silk=kind==='silk';
-  const n=gold?2048:silk?1024:512, ctx=canvas(n);
+  if (kind==='brocade') return brocade(map);
+  const silk=kind==='silk';
+  const n=silk?1024:512, ctx=canvas(n);
   ctx.drawImage(map.image,0,0,n,n);
   const src=ctx.getImageData(0,0,n,n).data;
-  // Resolve the metal mask at full atlas resolution. Box filter the
-  // embroidery height before Sobel so subpixel fibres do not sparkle.
-  const size=gold ? n/2 : n;
-  const orm=pixels(n), h=new Float32Array(size*size);
+  const orm=pixels(n), h=new Float32Array(n*n);
   const random=seeded(721);
   for(let y=0,k=0;y<n;y++) for(let x=0;x<n;x++,k++) {
     const i=k*4, fiber=random()-.5;
     const rib=((x+y)&1) ? ((x+y)&2 ? -1 : 1) : 0, weft=(y%4<2?1:-1)*(x%2?1:-1);
-    if(gold) {
-      const mask=clamp((src[i]-34)/95)*src[i+3]/255;
-      const winding=.068*rib+.062*fiber;
-      h[(y>>1)*size+(x>>1)]+=.25*(mask*(.51+winding)+.022*weft);
-      orm[i]=255;
-      orm[i+1]=255*(.92+mask*(.285+.35*winding-.92));
-      orm[i+2]=255*.987*mask;
-    } else if(silk) {
+    if(silk) {
       const motif=clamp((src[i]-72)/155);
       h[k]=.27*motif+.034*rib+.033*fiber;
       orm[i]=255; orm[i+1]=255*(.922-.033*motif+.023*fiber+.01*rib);
@@ -205,7 +198,92 @@ function cloth(kind, map) {
     }
     orm[i+3]=255;
   }
-  return layers(kind,map,h,orm,gold?1.55:1.45,false,gold);
+  return layers(kind,map,h,orm,1.45,false);
+}
+
+// Laid metal thread. The artwork keeps its full size and shape. Its relief and
+// finish are resolved at half that size by averaging 2 x 2 texels, so that
+// subpixel fibres do not sparkle. The shader sharpens the edge of the metal
+// again from the albedo.
+function brocade(map) {
+  const {width,height}=map.image, w=width/2, h=height/2;
+  const src=map.image.getContext('2d').getImageData(0,0,width,height).data;
+  const orm=new Uint8ClampedArray(4*w*h), lay=new Float32Array(w*h), random=seeded(721);
+  for(let y=0,k=0;y<h;y++) for(let x=0;x<w;x++,k++) {
+    let mask=0;
+    for(const j of [2*y,2*y+1]) for(const i of [2*x,2*x+1]) mask+=.25*clamp((src[4*(j*width+i)]-34)/95);
+    // Couched wire runs across the padding in short slanted stitches.
+    const winding=.075*Math.sin(TAU*(x+.5*y)/5)+.062*(random()-.5), i=4*k;
+    lay[k]=mask*(.56+winding);
+    orm[i]=255;
+    orm[i+1]=255*(.92+mask*(.285+.35*winding-.92));
+    orm[i+2]=255*.987*mask;
+    orm[i+3]=255;
+  }
+  return layers(map.name,map,lay,orm,1.7,false,true,width/height);
+}
+
+// Chased metal from one grey height drawing: white stands highest. The ground
+// keeps a darker, rougher tone where polish never reaches it.
+export function chased(name, drawing, {low, high, polish=[.38,.21], strength=3}) {
+  const {width:w,height:h}=drawing.canvas;
+  const src=drawing.getImageData(0,0,w,h).data, height=new Float32Array(w*h), random=seeded(1187);
+  const at=(x,y)=>src[4*(Math.min(h-1,Math.max(0,y))*w+Math.min(w-1,Math.max(0,x)))]/255;
+  const rgb=new Uint8ClampedArray(4*w*h), orm=new Uint8ClampedArray(w*h);
+  for(let y=0,k=0;y<h;y++) for(let x=0;x<w;x++,k++) {
+    // A 3 x 3 tent rounds every struck edge.
+    const v=.25*at(x,y)+.125*(at(x-1,y)+at(x+1,y)+at(x,y-1)+at(x,y+1))+
+      .0625*(at(x-1,y-1)+at(x+1,y-1)+at(x-1,y+1)+at(x+1,y+1));
+    const grain=random()-.5, t=clamp(v*1.12-.04);
+    height[k]=v+.018*grain;
+    for(let c=0;c<3;c++) rgb[4*k+c]=low[c]+(high[c]-low[c])*t+5*grain;
+    rgb[4*k+3]=255;
+  }
+  const a=w/2, b=h/2, packed=new Uint8ClampedArray(4*a*b);
+  for(let y=0,i=0;y<b;y++) for(let x=0;x<a;x++,i+=4) {
+    const v=height[2*y*w+2*x];
+    packed[i]=255*(.48+.52*v);
+    packed[i+1]=255*(polish[0]+(polish[1]-polish[0])*v+.05*(random()-.5));
+    packed[i+2]=255*.98;
+    packed[i+3]=255;
+  }
+  const base=configure(image(name,rgb,w,true,h),true,false);
+  return layers(name,base,height,packed,strength,true,true,w/h);
+}
+
+// Planished silver: shallow round hammer marks that overlap at random.
+function hammered() {
+  const n=512, cells=26, random=seeded(2903), h=new Float32Array(n*n), orm=pixels(n), rgb=pixels(n);
+  const spots=Array.from({length:cells*cells},()=>[random(),random(),.75+.5*random()]);
+  for(let y=0,k=0;y<n;y++) for(let x=0;x<n;x++,k++) {
+    const u=x/n*cells, v=y/n*cells, i=Math.floor(u), j=Math.floor(v), grain=random()-.5;
+    let best=9;
+    for(let b=-1;b<2;b++) for(let a=-1;a<2;a++) {
+      const [p,q,s]=spots[((j+b+cells)%cells)*cells+(i+a+cells)%cells];
+      best=Math.min(best,s*((i+a+p-u)**2+(j+b+q-v)**2));
+    }
+    h[k]=.5*Math.min(1,best)+.006*grain;
+    const tone=236+14*Math.min(1,best)+6*grain;
+    rgb.set([tone,tone,tone+3,255],4*k);
+    orm.set([255,255*(.80+.16*Math.min(1,best)+.05*grain),255*.99,255],4*k);
+  }
+  return layers('hammered',image('hammered',rgb,n,true),h,orm,2.2,true,true);
+}
+
+// The mineral of the Black Stone and the wax and amber paste around it. Tone
+// is neutral here, because the sculpted mesh carries the colour per vertex.
+function relic() {
+  const n=512, noise=field(6143), random=seeded(977), h=new Float32Array(n*n), orm=pixels(n), rgb=pixels(n);
+  for(let y=0,k=0;y<n;y++) for(let x=0;x<n;x++,k++) {
+    const u=x/n, v=y/n, grain=random()-.5, cloud=noise(u,v,5);
+    const vein=Math.abs(noise(u+.05*cloud,v,11)-.5), seam=1/(1+vein*vein*2600);
+    const pit=clamp((noise(u,v,61)-.72)*6);
+    h[k]=.30*noise(u,v,17)+.12*noise(u,v,43)-.22*pit-.10*seam+.02*grain;
+    const tone=196+44*(cloud-.5)+18*grain-60*pit;
+    rgb.set([tone+58*seam,tone+22*seam,tone-10*seam,255],4*k);
+    orm.set([255*(1-.5*pit),255*clamp(.70+.5*(noise(u,v,9)-.5)+.25*pit),0,255],4*k);
+  }
+  return layers('relic',image('relic',rgb,n,true),h,orm,1.8);
 }
 
 function brushed() {
@@ -313,7 +391,8 @@ function slab() {
 export function surface(kind, artwork) {
   const key=artwork||kind;
   if (!cache.has(key)) cache.set(key, artwork ? cloth(kind,artwork) : kind==='slab' ? slab() :
-    kind==='louvre' || kind==='pierced' ? airGrille(kind) : stone(kind));
+    kind==='louvre' || kind==='pierced' ? airGrille(kind) : kind==='hammered' ? hammered() :
+    kind==='relic' ? relic() : stone(kind));
   return cache.get(key);
 }
 export function metal(roughness=.28, metalness=.93, intensity=.95) {
