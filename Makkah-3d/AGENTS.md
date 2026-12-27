@@ -263,6 +263,28 @@ The optimized version uses smaller relief maps, shared slab images and single OR
 - Paired software timings at Night, three frames each, v5.0 then v5.1: hall 1095 / 1129 ms with 601 / 646 draw calls, and Mataf 1985 / 1867 ms with 1089 / 1134 draw calls. The time differences are within the noise of this machine. **60 FPS on a laptop GPU remains unverified.**
 - Key `7` looks steeply up, so it shows little of the floor or the far arch. The view was kept because the teleports are fixed.
 
+## v5.2 — Hall air outlets, skylight wells, light shafts and services
+
+**Completed.** The hall layout, teleports, walkable floors, column positions, carpets and the single cached shadow map are unchanged. The new parts are instanced, apart from one `Points` draw for the dust, and add no lights.
+
+- **Air outlets** — `airCollar` in `js/halls.js` sinks a louvred bronze band 30 mm into the shaft between two brass lips. It is 0.72 m high from 2.0 m on the side columns and 0.88 m high from 2.15 m on the nave shafts. Tall pierced grilles stand between and outside the paired shafts. `surface('louvre')` and `surface('pierced')` in `js/textures.js` hold the matching albedo, relief and ORM maps.
+- **Bases** — `skirting` and the octagonal lip lap the granite with bevelled marble. `contactMap` paints a tight dark line that follows each footprint.
+- **Skylight wells** — The stepped rim hangs 1 m below the crown. Real walls stop at 22.86 m, under the storey slab. Above that, `skylightWell` in `js/nave.js` traces the coffered shaft and its glazing up to 26.6 m in the pane shader. Keep the material name `Nave skylight`. A bronze spider crosses each well and carries the chandelier rods. Steel tracks with roller carriages run beside the openings. The leaves do not move.
+- **Light shafts** — `skylightAir` in `js/life.js` draws ten closed drums from their inner side and sums four jittered steps along each view ray. It also adds the floor patches and 1,500 dust motes in one `Points` draw. `beam` and `beamTint` in `PRESETS` drive the shafts and the glass: pale gold by Day, amber at Sunset, blue at Night. Everything holds still under reduced motion.
+- **Chandeliers** — Pierced, lit bands sit between slim flanges, with 24, 16 and 8 glass globes on the three rings. `globe` and `filigree` are new lamp types. The outer rods run unbroken to the spider. Each fitting has a second, tighter floor pool, and `Zone 1 • hero vault glow` lights the coffers above it.
+- **Services** — `js/fittings.js` adds `zamzamCounter`, `serviceCabinet` and `exitMarker`. There are 28 plumbed counters, which replace pairs of dispensers at the outer walls, 55 walnut cabinets beside the doorway bays and four in the focal arches, and a recessed wall washer in every perimeter bay. Two exit markers stand on the far arch, which leads out through Al-Fath gate.
+- **Floor** — `walkedAvenue` in `js/textures.js` varies the slab roughness along the nave: smoother in a wandering path down the middle, rougher at the margins and joints. `footfall` holds the path curve, and `marbleSheen` uses it too. The film breaks at the slab joints, and its reflections keep a minimum blur along the nave.
+- **References** — Published accounts (Archnet, Mosques of the World, Al-Eqtisadiah) place the cooling outlets at the column bases. None gives a size or describes a collar on the shaft, so those proportions are estimates. The tall grilles, the thin gold rings with an emerald star band, the straight rods and the marble counters with gooseneck taps follow photographs `refs/08a`–`08f`. The real expansion's glazed domes are rectangular (28.5 × 17 m, movable), so the octagon stays a design choice. No source was found for the cabinets, exit signs or hall inlays.
+
+### v5.2 checks
+
+- In headless Chromium with SwiftShader, all 14 view transforms matched v5.1. There are 872 mesh records and 755 instanced batches, all with valid bounds and uploaded matrices. Only hall batches changed.
+- The earlier comparison script followed animated travel and stored one transform for every stop, so the view-transform results it gave for v4.0 to v5.1 proved nothing. It now uses reduced motion and requires 14 distinct transforms. Repeated on Phase 2 Step 4, the expansion halls and v3.0 to v5.1, every version gave the same 14 transforms.
+- The nave routes, side aisles, cross-aisles, every gate passage, both sa’i lanes, the Hijr, tawaf and the Maqam ring gave the same results as v5.1. All 348 rahals stand on carpet, and the hall still has 286 carpet blocks.
+- Six further preset changes left texture, geometry and program counts unchanged. One light casts shadows, auto-update is off and the far plane is 2500 m. All exports ran, the full complex at 172 MB, with only the known normal-attribute warning. The light shafts, patches and dust are not exported.
+- Teleports `4`, `6` and `7` ran in the live loop in all three modes without console errors.
+- Views gain about 40 draw calls and 0.3 million triangles. Software timings on this machine drift by up to 40%, so both versions were rendered in alternating frames at Night. The hall took 4% longer over 11 pairs (median 1150 and 1212 ms). The Mataf showed no measurable slowdown over 9 pairs. Use alternating frames for future comparisons. **60 FPS on a laptop GPU remains unverified.**
+
 ## Blender export
 
 - Press Esc to release the pointer, open **Export GLB** and choose a landmark. H hides the entire HUD. The local r187 exporter and `js/export-glb.js` load on the first request. Files are generated in the browser.

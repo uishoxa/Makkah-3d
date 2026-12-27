@@ -28,3 +28,4 @@ The full project guide is imported here:
 - **v4.5 Visual polish: complete.** Hexagonal amber lanterns, bronze-screened upper windows, minaret collars, veined cream gallery piers, noise-blended bedrock, clearer guard glass and a Safa sunbeam.
 - **v5.0 Mountain basin, doves and lived-in surfaces: complete.** Dark 360° granite ridges with hillside lights, a GPU-animated dove flock (`js/life.js`), shared instanced modules and washed-stone weathering.
 - **v5.1 Raised nave in the expansion hall: complete.** Vaulted King Abdullah nave with octagonal skylights, paired piers, five hero chandeliers, galleries and balconies (`js/nave.js`).
+- **v5.2 Hall air outlets, skylight wells, light shafts and services: complete.** Louvred column collars, traced octagonal wells with a bronze spider, volumetric shafts with dust, plumbed Zamzam counters and a walked-in floor (`js/nave.js`, `js/halls.js`, `js/life.js`).

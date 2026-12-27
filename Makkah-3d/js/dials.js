@@ -21,6 +21,8 @@ export const dials = {
   time: {value: 0},
   // Sunbeam and lit dust under the Safa oculus. Zero at night.
   shaft: {value: 0},
+  // Light falling through the ten nave skylights, and its colour.
+  beam: {value: 0}, beamTint: {value: new Color()},
   // The dome's own gradient, so distant ridges fade into the sky behind them.
   skyZenith: {value: new Color()}, skyMid: {value: new Color()}, skyHorizon: {value: new Color()},
   skyDensity: {value: 0}, skyBand: {value: new Vector2()},

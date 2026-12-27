@@ -30,12 +30,12 @@ export const PRESETS = {
     exposure: .96, bloom: [1.35, .16, .35],
     vignette: .14, curve: .07,
     shade: new THREE.Color(1, 1, 1), light: new THREE.Color(1.015, 1, .975),
-    haloSprites: .35, bounce: .34, bounceTint: rgb('#ffdfae'), windows: .06, beacon: 0, haze: .55, veil: .46, aviation: .06, mist: .05, shaft: .62,
+    haloSprites: .35, bounce: .34, bounceTint: rgb('#ffdfae'), windows: .06, beacon: 0, haze: .55, veil: .46, aviation: .06, mist: .05, shaft: .62, beam: .60, beamTint: new THREE.Color(1, .90, .68),
     ridgeAir: [720, 2700], hillside: 0, flock: new THREE.Color(.34, .33, .31),
     wash: 0, room: .16, hallFill: [1.78, 1.60, 1.30], skyShare: .30,
     lamps: {flood: [.55, .02], crescent: [1, .28], emerald: [1, 0], strip: [.25, .62],
       dial: [.8, 0], script: [.9, 0], gold: [1, 0], ring: [.62, 0], uplight: [.5, 0],
-      lamp: [.22, .36], amber: [.62, .10], aviation: [.5, 1], cove: [.72, 0], oculus: [.9, .80], step: [.55, 0], trace: [.40, 0], sign: [.85, .22], maqam: [1, 0], belt: [1, 0]}
+      lamp: [.22, .36], amber: [.62, .10], aviation: [.5, 1], cove: [.72, 0], oculus: [.30, .92], globe: [.35, .40], filigree: [.60, .30], step: [.55, 0], trace: [.40, 0], sign: [.85, .22], maqam: [1, 0], belt: [1, 0]}
   },
   sunset: {
     zenith: rgb('#2d3561'), mid: rgb('#d96c4a'), horizon: rgb('#ffae5c'),
@@ -49,12 +49,12 @@ export const PRESETS = {
     exposure: 1.04, bloom: [1.15, .30, .48],
     vignette: .17, curve: .09,
     shade: new THREE.Color(.92, .97, 1.13), light: new THREE.Color(1.04, 1.04, .88),
-    haloSprites: .75, bounce: .95, bounceTint: rgb('#ffab57'), windows: .72, beacon: .45, haze: .75, veil: .52, aviation: .55, mist: 0, shaft: .80,
+    haloSprites: .75, bounce: .95, bounceTint: rgb('#ffab57'), windows: .72, beacon: .45, haze: .75, veil: .52, aviation: .55, mist: 0, shaft: .80, beam: .90, beamTint: new THREE.Color(1, .55, .22),
     ridgeAir: [560, 1900], hillside: .30, flock: new THREE.Color(.42, .27, .17),
     wash: .8, room: .45, hallFill: [1.46, 1.14, .72], skyShare: .85,
     lamps: {flood: [.8, .16], crescent: [1, .62], emerald: [.8, .45], strip: [.1, .82],
       dial: [.6, .5], script: [.6, .6], gold: [1, .5], ring: [.3, .65], uplight: [.2, .72],
-      lamp: [.15, .72], amber: [.30, .62], aviation: [.5, 1], cove: [.9, 0], oculus: [.45, .72], step: [.2, .7], trace: [.15, .6], sign: [.6, .62], maqam: [1, .5], belt: [1, .5]}
+      lamp: [.15, .72], amber: [.30, .62], aviation: [.5, 1], cove: [.9, 0], oculus: [.22, .84], globe: [.2, .8], filigree: [.35, .75], step: [.2, .7], trace: [.15, .6], sign: [.6, .62], maqam: [1, .5], belt: [1, .5]}
   },
   night: {
     zenith: lifted('#03060f', 3), mid: lifted('#070d1c', 2.6), horizon: lifted('#0c162b', 2.2),
@@ -68,12 +68,12 @@ export const PRESETS = {
     exposure: 1.16, bloom: [1.02, .48, .60],
     vignette: .20, curve: .12,
     shade: new THREE.Color(.94, .98, 1.06), light: new THREE.Color(1.03, 1, .96),
-    haloSprites: 1, bounce: 1.25, bounceTint: rgb('#ffbd62'), windows: 1, beacon: 1, haze: .50, veil: .44, aviation: 1, mist: 0, shaft: 0,
+    haloSprites: 1, bounce: 1.25, bounceTint: rgb('#ffbd62'), windows: 1, beacon: 1, haze: .50, veil: .44, aviation: 1, mist: 0, shaft: 0, beam: .44, beamTint: new THREE.Color(.42, .60, 1),
     ridgeAir: [700, 2500], hillside: 1, flock: new THREE.Color(.60, .43, .24),
     wash: .62, room: 1, hallFill: [1.22, .84, .46], skyShare: .70,
     lamps: {flood: [0, 1], crescent: [.6, 1], emerald: [.06, 1], strip: [0, 1],
       dial: [0, 1], script: [0, 1], gold: [.7, 1], ring: [0, 1], uplight: [0, 1],
-      lamp: [.12, 1], amber: [.10, 1], aviation: [.5, 1], cove: [1, 0], oculus: [.25, .62], step: [0, 1], trace: [0, 1], sign: [.35, .85], maqam: [1, 1], belt: [1, 1]}
+      lamp: [.12, 1], amber: [.10, 1], aviation: [.5, 1], cove: [1, 0], oculus: [.12, .60], globe: [.1, 1], filigree: [.25, 1], step: [0, 1], trace: [0, 1], sign: [.35, .85], maqam: [1, 1], belt: [1, 1]}
   }
 };
 
@@ -434,13 +434,15 @@ function lampType({name, parent, material: m}) {
   if (parent?.name === 'Hijr • brass lantern' && m.emissiveIntensity > 2) return 'lamp';
   if (m.name === 'Recessed gallery light') return 'cove';
   if (m.name === 'Nave skylight') return 'oculus';
+  if (m.name === 'Chandelier glass globe') return 'globe';
+  if (m.name === 'Pierced ring band') return 'filigree';
   if (name.startsWith('City • aviation')) return 'aviation';
   if (name.endsWith('recessed step lights')) return plain ? 'step' : undefined;
   const glowing = plain || m.emissiveIntensity > 0 && m.emissive?.r > .8 && !m.emissiveMap;
   if (!glowing) return;
   if (/chandelier|recessed downlights|brass lantern|sconces|pendants|piazza poles/i.test(name)) return 'lamp';
   // Long concealed strips dim by day without seeding any bloom.
-  if (/mashrabiya|recessed screens|passage supports|Ablaq portals|granite entrance|wall lamps|luminous capitals/.test(name) ||
+  if (/mashrabiya|recessed screens|passage supports|Ablaq portals|granite entrance|wall lamps|luminous capitals|octagonal skylights/.test(name) ||
       name.startsWith('Royal Clock Tower')) return 'cove';
 }
 
@@ -464,8 +466,12 @@ const EMISSION = {
   // Level is fixed at 1. The blink dial already follows the presets.
   aviation: ['vec3(2.1,.012,.010)', .60],
   cove: ['vec3(0.)', 0],
-  // The glazing pattern carries the light, whitest at the centre.
-  oculus: ['vec3(1.95,1.72,1.36) * diffuseColor.rgb', .012],
+  // The traced well carries the light, whitest through the glass.
+  oculus: ['1.9 * diffuseColor.rgb', .012],
+  // Blown glass is brightest through its middle. The pierced bands below it
+  // stay a clear step darker, so the tiers of a chandelier read separately.
+  globe: ['vec3(3.3,2.15,.98) * (1. - .62 * rim)', .10],
+  filigree: ['vec3(1.75,1.28,.72) * diffuseColor.rgb', .018],
   step: ['vec3(2.5,1.52,.60)', .10],
   // Quiet lines and backlit boards stay legible and barely scatter.
   trace: ['vec3(1.15,.66,.24)', .02],
@@ -752,7 +758,7 @@ export function createAtmosphere(scene, renderer, camera) {
     ['room', room.level, 'value'], ['hallFill', room.hall], ['skyShare', skyShare, 'value'], ['haloSprites', live, 'sprites'], ['bounce', live, 'bounce'],
     ...[...bounces.keys()].map(material => ['bounceTint', material.color]),
     ['windows', dials.windows, 'value'], ['beacon', dials.beacon, 'value'], ['haze', dials.haze, 'value'],
-    ['veil', dials.veil, 'value'], ['aviation', dials.aviation, 'value'], ['mist', dials.mist, 'value'], ['shaft', dials.shaft, 'value'], ['hillside', dials.hillside, 'value'],
+    ['veil', dials.veil, 'value'], ['aviation', dials.aviation, 'value'], ['mist', dials.mist, 'value'], ['shaft', dials.shaft, 'value'], ['beam', dials.beam, 'value'], ['beamTint', dials.beamTint.value], ['hillside', dials.hillside, 'value'],
     ['ridgeAir', dials.ridgeAir.value], ['flock', dials.flock.value], ['wash', live, 'wash'],
     ...Object.entries(lamps).map(([type, level]) => ['lamps.' + type, level])
   ], PRESETS);

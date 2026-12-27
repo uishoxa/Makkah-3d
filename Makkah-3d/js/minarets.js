@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { groundStone } from './atmosphere.js';
-import { configure, surface, metal } from './textures.js';
+import { configure, surface, metal, walkedAvenue } from './textures.js';
 import { finishInstances } from './instances.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { uplight, UPLIGHTS } from './fittings.js';
@@ -1354,7 +1354,9 @@ export function buildMinarets(scene,world,riwaq,sunDirection) {
   const bounds=new THREE.Box2().setFromPoints(piazza.points);
   const colliders=spatialIndex(piazza,elevation);
   const paving=world.walkableFloors.find(mesh=>mesh.name==='Marble landings').material;
-  const floor=new THREE.Mesh(slab(piazza.points,edge,elevation,5.9),paving);
+  // Same slabs throughout. Only the finish along the King Abdullah nave varies.
+  const floor=new THREE.Mesh(slab(piazza.points,edge,elevation,5.9),
+    walkedAvenue(paving,{along:north,across:east,reach:[NAVE.from,NAVE.to],half:11.1}));
   floor.name='Veined marble outer piazza';
   root.add(floor);
   // The nave vault rises through this opening into the hollow storey above.

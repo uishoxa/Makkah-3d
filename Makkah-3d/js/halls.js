@@ -1,7 +1,10 @@
 import * as THREE from 'three';
-import { configure, surface, metal } from './textures.js';
+import { configure, surface, metal, footfall } from './textures.js';
+import { stonePattern } from './world.js';
+import { skylightAir } from './life.js';
 import { finishInstances } from './instances.js';
-import { SHELF, RAHAL, DISPENSER, bounceFinishes } from './fittings.js';
+import { SHELF, RAHAL, DISPENSER, COUNTER, bounceFinishes, serviceFinishes, uplightFinishes, uplightWash,
+  zamzamCounter, serviceCabinet } from './fittings.js';
 import { NAVE, buildNave } from './nave.js';
 
 const {sin,cos,PI,abs,hypot,max} = Math;
@@ -268,6 +271,41 @@ function grilleMap() {
   });
 }
 
+// Interlaced stars on an emerald ground, cut through and lit from behind.
+function filigreeMap() {
+  return canvas(512,256,(ctx,w,h)=>{
+    ctx.fillStyle='#0e5a3e';ctx.fillRect(0,0,w,h);
+    for(let i=0;i<=4;i++) {
+      ctx.save();ctx.translate(i*128,h/2);
+      polygon(ctx,16,74,0,44);ctx.fillStyle='#fff1c4';ctx.fill();stroke(ctx,'#8a5a1e',9);
+      polygon(ctx,8,34,PI/8);ctx.fillStyle='#17724f';ctx.fill();stroke(ctx,'#a8742c',7);
+      circle(ctx,0,0,10,'#fff6d8');ctx.restore();
+      for(const s of [-1,1]) {
+        ctx.save();ctx.translate(i*128+64,h/2+s*62);polygon(ctx,4,25);ctx.fillStyle='#ffe3a0';ctx.fill();
+        stroke(ctx,'#8a5a1e',7);ctx.restore();
+      }
+    }
+    ctx.fillStyle='#b98236';ctx.fillRect(0,0,w,20);ctx.fillRect(0,h-20,w,20);
+    ctx.fillStyle='#ffeab5';ctx.fillRect(0,24,w,5);ctx.fillRect(0,h-29,w,5);
+  });
+}
+
+// Occlusion where a base meets the floor: a tight dark line, then a soft
+// skirt. `foot` is a rectangle in metres, or the apothem of an octagon.
+function contactMap(width,depth,foot,strength,reach) {
+  return canvas(256,256,(ctx,n)=>{
+    const image=ctx.createImageData(n,n);
+    for(let y=0,i=0;y<n;y++) for(let x=0;x<n;x++,i+=4) {
+      const px=abs((x+.5)/n-.5)*width,pz=abs((y+.5)/n-.5)*depth;
+      const d=max(0,Array.isArray(foot)?hypot(max(px-foot[0]/2,0),max(pz-foot[1]/2,0)):
+        max(px,pz,(px+pz)*Math.SQRT1_2)-foot);
+      const edge=max(0,1-d/reach);
+      image.data.set([26,20,17,255*strength*edge*(.60*Math.exp(-d*8/reach)+.40*edge)],i);
+    }
+    ctx.putImageData(image,0,0);
+  });
+}
+
 function hallMaterials(base,riwaq) {
   const standard=(color,opts={})=>new THREE.MeshStandardMaterial({color,roughness:.57,...opts});
   const scroll=scrollMap(),words=friezeMap(),plate=ceilingPlate(false);
@@ -308,7 +346,16 @@ function hallMaterials(base,riwaq) {
     ablaq:standard(0xa27d58,surface('limestone')),
     inset:standard(0x4b4742,{...surface('granite'),envMap,envMapIntensity:.23,...flush}),
     gilt:standard(0xd9a24e,{...metal(.27,.91,1.04),...flush}),
-    grille:standard(0xd9a24e,{map:grilleMap(),metalness:.72,roughness:.36,envMap,...flush})
+    grille:standard(0xd9a24e,{map:grilleMap(),metalness:.72,roughness:.36,envMap,...flush}),
+    louvre:standard(0xffffff,{name:'Louvred bronze diffuser',...surface('louvre')}),
+    pierced:standard(0xffffff,{name:'Pierced bronze grille',...surface('pierced')}),
+    // Both names select a lamp tier in atmosphere.js.
+    globe:standard(0xfff6e2,{name:'Chandelier glass globe',emissive:0xffdf9e,emissiveIntensity:1.1,roughness:.16}),
+    filigree:standard(0xffffff,{name:'Pierced ring band',map:filigreeMap(),roughness:.42}),
+    pierShade:decal(contactMap(6.98,5.48,[4.98,3.48],.92,1)),
+    postShade:decal(contactMap(3.3,3.3,.90,.86,.72)),
+    rimShade:decal(contactMap(12.4,12.4,4.66,.66,1.5)),
+    ...serviceFinishes()
   };
   // Tagged by name in atmosphere.js, so the presets control the brightness.
   for(const [key,map] of [['corridor',recessMap('corridor')],['gallery',recessMap('gallery')],['backlight',backlightMap()]]) {
@@ -341,13 +388,47 @@ function radial(part,mat,r,w,h,d,y,angle) {
 function ring(part,mat,outer,inner,y,h,n=32) {
   turnProfile(part,mat,[[inner,y],[outer,y],[outer,y+h],[inner,y+h],[inner,y]],n);
 }
+// One course of framed panels round a shaft. `inside` turns it to the axis.
+function collar(part,mat,r,y0,y1,repeat,n=32,x=0,z=0,inside=false) {
+  const g=new THREE.CylinderGeometry(r,r,y1-y0,n,1,true),{uv,normal}=g.attributes;
+  for(let i=0;i<uv.count;i++) uv.setX(i,uv.getX(i)*repeat);
+  if(inside) {
+    for(let i=0;i<normal.array.length;i++) normal.array[i]*=-1;
+    const a=g.index.array;
+    for(let i=0;i<a.length;i+=3) [a[i],a[i+2]]=[a[i+2],a[i]];
+  }
+  part.add(mat,g,x,(y0+y1)/2,z);
+}
+// Supply air leaves through a louvred collar sunk 30 mm into the shaft
+// between two brass lips. Published accounts only place the outlets at the
+// column bases, so the height and depth of the collar are estimates.
+function airCollar(part,m,r,y0,y1,panels,n,x=0) {
+  collar(part,m.louvre,r-.030,y0,y1,panels,n,x);
+  for(const [y,s] of [[y0,-1],[y1,1]]) {
+    part.drum(m.brass,r+.030,r+.030,y+(s<0?-.050:0),y+(s<0?0:.050),n,x);
+    part.drum(m.bronze,r+.014,r+.014,y+(s<0?-.078:.050),y+(s<0?-.050:.078),n,x);
+  }
+}
+// Marble skirting with a chamfered top edge round a rectangular plinth.
+function skirting(part,mat,w,d,low,high,run) {
+  part.box(mat,w,low,d,0,low/2,0);
+  for(const [yaw,a,b] of [[0,w,d],[PI/2,d,w],[PI,w,d],[-PI/2,d,w]]) {
+    const g=new THREE.BufferGeometry(),h=high-low;
+    g.setAttribute('position',new THREE.Float32BufferAttribute([-a/2,low,b/2,a/2,low,b/2,a/2-run,high,b/2-run,-a/2+run,high,b/2-run],3));
+    g.setAttribute('uv',new THREE.Float32BufferAttribute([0,0,a/4,0,(a-run)/4,hypot(h,run)/4,run/4,hypot(h,run)/4],2));
+    g.setIndex([0,1,2,0,2,3]);g.computeVertexNormals();
+    part.add(mat,g,0,0,0,yaw);
+  }
+}
 function pillar(Assembly,m,high) {
   const p=new Assembly('Zone 1 • marble columns and luminous capitals');
   const granite=high?[[.01,-.13],[.817,-.13],[.817,.15],[.757,.20],[.757,.34],
     [.792,.38],[.792,.48],[.752,.52],[.719,.87],[.751,.91],[.751,.98],[.663,1.08]]:
     [[.812,-.1],[.812,.38],[.737,.5],[.737,.95],[.65,1.08]];
   turnProfile(p,m.granite,granite,8);
-  turnProfile(p,m.stone,[[.68,1.075],[.693,1.15],[.629,1.25],[.597,1.42],[.573,6.84],
+  // Chamfered marble skirting laps the foot of the granite.
+  turnProfile(p,m.trim,[[.985,0],[.985,.055],[.90,.125],[.80,.13]],8);
+  turnProfile(p,m.stone,[[.68,1.075],[.693,1.15],[.629,1.25],[.597,1.42],[.595,1.96],[.52,1.97],[.52,2.75],[.591,2.76],[.573,6.84],
     [.63,6.96],[.63,7.14],[.715,7.21],[.755,7.46],[.818,7.55]],high?24:12);
   turnProfile(p,m.trim,[[.74,7.44],[.94,7.64],[.94,7.83],[1.06,7.9],
     [1.06,8.04],[.953,8.1],[.953,9.27],[1.13,9.38],[1.13,9.54],
@@ -359,7 +440,8 @@ function pillar(Assembly,m,high) {
     for(const [r,y] of [[.79,.4],[.676,1.16],[.599,6.7],[.685,7.18],[1.102,9.49]]) {
       p.drum(m.brass,r,r,y,y+.048,y<1?8:16);
     }
-    for(const y of [2.58,4.11,5.6]) p.drum(m.band,.602-(y-1.35)*.0045,.602-(y-1.35)*.0045,y,y+.011,24);
+    airCollar(p,m,.593,2,2.72,6,24);
+    for(const y of [4.11,5.6]) p.drum(m.band,.602-(y-1.35)*.0045,.602-(y-1.35)*.0045,y,y+.011,24);
     for(let i=0;i<8;i++) {
       const a=i*PI/4;
       radial(p,m.brass,.991,.115,1.14,.139,8.685,a+PI/8);
@@ -725,6 +807,7 @@ function columnInlay(Assembly,m) {
     const a=i*PI/2;
     p.add(m.grille,new THREE.PlaneGeometry(.92,.23).rotateX(-PI/2),1.29*sin(a),.009,1.29*cos(a),a);
   }
+  flat(p,m.postShade,3.3,3.3,.026);
   return p;
 }
 function aisleInlay(Assembly,m) {
@@ -746,6 +829,22 @@ function sconce(Assembly,m,high) {
   return lamp;
 }
 
+// A lens at the foot of a bronze-framed recess grazes the stone above it.
+function wallWasher(Assembly,m) {
+  const p=new Assembly('Zone 1 • recessed wall-washer sconces');
+  for(const s of [-1,1]) {
+    p.box(m.bronze,.045,.74,.085,s*.215,0,.030);
+    p.box(m.bronze,.475,.045,.085,0,s*.3475,.030);
+    p.box(m.brass,.014,.65,.030,s*.186,0,.052);
+  }
+  p.box(m.void,.39,.65,.010,0,0,-.004);
+  p.add(m.plaster,new THREE.PlaneGeometry(.36,.46).rotateX(-.10),0,.075,.030);
+  p.box(m.glow,.30,.085,.040,0,-.245,.022);
+  p.box(m.bronze,.36,.030,.060,0,-.185,.034);
+  p.add(uplightFinishes().wash,uplightWash().scale(.72,3.6,1),0,-.18,.085);
+  return p;
+}
+
 // Use the original four-barrel rack and carpet assets without moving,
 // recolouring or reparenting a single instance in the inner Riwaq.
 function racks(riwaq,sourceName,name,poses,group) {
@@ -763,7 +862,7 @@ function racks(riwaq,sourceName,name,poses,group) {
 // the polished marble a soft view-dependent reflection in one pass. The
 // overlay follows only the two hall polygons, below the carpet surface.
 // No scene capture, extra lights, or changes to the piazza shader.
-function marbleSheen(outline,hole,posts,tiers,rings,hanging) {
+function marbleSheen(outline,hole,posts,tiers,rings,hanging,along,across) {
   const vertices=[];
   const box=new THREE.Box2();
   const points=[...outline,...hole];
@@ -803,15 +902,18 @@ function marbleSheen(outline,hole,posts,tiers,rings,hanging) {
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
   const material=new THREE.ShaderMaterial({
     transparent:true,depthWrite:false,
-    uniforms:{atlas:{value:atlas},centre:{value:origin},span:{value:size}},
+    uniforms:{atlas:{value:atlas},centre:{value:origin},span:{value:size},along:{value:along},across:{value:across}},
     vertexShader:`
-      uniform vec2 centre;
+      uniform vec2 centre, along, across;
       uniform float span;
-      varying vec2 baseUV, slope;
+      varying vec2 baseUV, slope, vAt, vSlab;
       varying vec3 eyeRay;
       void main() {
         vec4 world=modelMatrix*vec4(position,1.);
         eyeRay=world.xyz-cameraPosition;
+        vAt=vec2(dot(position.xz,along),dot(position.xz,across));
+        // The same metre grid as the slab below, so both joints coincide.
+        vSlab=vec2(.8*position.x+.6*position.z,-.6*position.x+.8*position.z)+vec2(1.6,.23);
         vec2 scale=vec2(1.,-1.)/span;
         baseUV=.5+(position.xz-centre)*scale;
         slope=scale*eyeRay.xz/max(-eyeRay.y,.12);
@@ -819,10 +921,23 @@ function marbleSheen(outline,hole,posts,tiers,rings,hanging) {
       }`,
     fragmentShader:`
       uniform sampler2D atlas;
-      varying vec2 baseUV, slope;
+      varying vec2 baseUV, slope, vAt, vSlab;
       varying vec3 eyeRay;
+      ${stonePattern}${footfall}
       void main() {
-        float shine=texture2D(atlas,baseUV+9.8*slope,1.35).r;
+        // The worn middle of the nave returns a sharper, brighter image than
+        // its margins, and dry joints interrupt it everywhere.
+        float avenue=smoothstep(168.,186.,vAt.x)*(1.-smoothstep(357.,366.,vAt.x))*(1.-smoothstep(10.9,11.7,abs(vAt.y)));
+        float path=avenue*walkedPath(vAt), margin=avenue*smoothstep(5.5,11.1,abs(vAt.y));
+        float seams=joint(vSlab,vec2(.8,.95),.006);
+        vec2 lampAt=baseUV+9.8*slope;
+        float shine=texture2D(atlas,lampAt,1.35).r;
+        // Honed stone never returns a sharp image, not even at the feet, so
+        // the lookup along the nave has a floor on its blur.
+        vec2 texel=fwidth(lampAt)*2048.;
+        float blur=max(log2(max(max(texel.x,texel.y),1e-4))+1.35,2.7-.8*path);
+        shine=mix(shine,textureLod(atlas,lampAt,blur).r,avenue);
+        shine*=(1.+.45*path-.30*margin)*(1.-.72*seams);
         float shade=0.;
         for(int k=1;k<=4;k++)
           shade+=texture2D(atlas,baseUV+float(k)*.78*slope,1.25).g;
@@ -880,7 +995,7 @@ export function buildExpansionHalls(api) {
   const shelves=[],greenStands=[],burgundyStands=[],dispensers=[];
   const carpet=prayerRows(m.carpet);
   const stats={columns:0,arches:0,courtBays:0,coffers:0,carpets:0,rings:0,chandeliers:0,pendants:0,
-    sconces:0,carts:0,shelves:0,rahals:0,dispensers:0,wallBays:0,transoms:0};
+    sconces:0,carts:0,shelves:0,rahals:0,dispensers:0,wallBays:0,transoms:0,counters:0,cabinets:0};
   group.userData.counts=stats;
   // One footprint: every bay under the outer roof between the perimeter
   // and the Riwaq. The Mas'a strip beyond 140 m east keeps its own module.
@@ -915,7 +1030,7 @@ export function buildExpansionHalls(api) {
 
   // Emit the original detailed assemblies once. Camera movement never
   // changes their transforms, fixture counts or material assignments.
-  const nave=buildNave(api,m,{canvas,archBand,ring,rod,turnProfile,lantern,glowCross,flat,frameInlay,visibleFaces});
+  const nave=buildNave(api,m,{canvas,archBand,ring,rod,turnProfile,lantern,glowCross,flat,frameInlay,visibleFaces,collar,airCollar,skirting});
   const inNave=p=>nave.at(p.dot(north),p.dot(east));
   const post=pillar(Assembly,m,true);
   const arches=arcade(api,m,true);
@@ -926,7 +1041,11 @@ export function buildExpansionHalls(api) {
   const screens=wallBay(api,m,false,nave.railing),doorways=wallBay(api,m,true,nave.railing);
   const courtside=courtWall(api,m);
   const portals=gateLining(api,m);
-  const lamps=sconce(Assembly,m,true),recessLamps=sconce(Assembly,m,false);
+  const lamps=sconce(Assembly,m,true),recessLamps=sconce(Assembly,m,false),washers=wallWasher(Assembly,m);
+  const cabinets=new Assembly('Zone 1 • flush service cabinets');
+  serviceCabinet(cabinets,m,.80,1.06,0,0,0);
+  const counters=new Assembly('Zone 1 • Zamzam counters');
+  zamzamCounter(counters,m);
   const plinths=columnInlay(Assembly,m),borders=aisleInlay(Assembly,m);
   const footing=new Assembly('Zone 1 • stepped column footings');
   footing.box(m.granite,1.52,2.9,1.52,0,-1.55,0);
@@ -1086,17 +1205,23 @@ export function buildExpansionHalls(api) {
     stars.place(f.at(.5*width,-2.63),yaw+PI,1,1,1,8.32);
     // A second bracket lights the deep arch itself, clear of the opening.
     recessLamps.place(f.at(0,-1.90),yaw+PI,.62,.62,.62,door?6.35:5.65);
+    // The other pilaster holds a recessed washer, and a cabinet by each door.
+    const pilaster=f.at(-.44*width,-2.63);
+    washers.place(pilaster,yaw+PI,1,1,1,2.62);
+    if(door) {cabinets.place(pilaster,yaw+PI,1,1,1,1.40);stats.cabinets++;}
     stats.wallBays++;stats.sconces+=2;
     // Furnish the screened bays. Doorways stay clear.
     if(!door && terrace.distance(center.x,center.y)>12 && bay%6!==3) {
-      const water=bay%6===2,size=water?DISPENSER:SHELF,depth=-2.84-size.depth/2;
-      for(const x of water?[-.82,.82]:[-1.05,1.05]) {
+      // One plumbed counter fills the arch, or a pair of bookcases.
+      const water=bay%6===2,size=water?COUNTER:SHELF,depth=-2.84-size.depth/2;
+      for(const x of water?[0]:[-1.05,1.05]) {
         const spot=f.at(x,depth);
         if(!inside(spot,.5)) continue;
-        (water?dispensers:shelves).push(new THREE.Matrix4().makeRotationY(yaw+PI).setPosition(spot.x,0,spot.y));
+        if(water) counters.place(spot,yaw+PI);
+        else shelves.push(new THREE.Matrix4().makeRotationY(yaw+PI).setPosition(spot.x,0,spot.y));
         dark.place(spot,yaw,size.width*1.3,1,size.depth*2.2);
         colliders.add(spot,yaw,size.width,size.depth,0,size.height);
-        stats[water?'dispensers':'shelves']++;
+        stats[water?'counters':'shelves']++;
       }
     }
     bay++;
@@ -1295,8 +1420,10 @@ export function buildExpansionHalls(api) {
       const main=[207,279,351].includes(u);
       if(u>NAVE.from && u<NAVE.to) {
         // Five large fittings hang on the axis, one in every other bay.
-        const spread=nave.lamps.includes(u)?22:15;
+        const hero=nave.lamps.includes(u),spread=hero?22:15;
         glow.place(p,siteYaw,spread,1,spread);
+        // A second, tighter pool lies directly beneath each large fitting.
+        if(hero) glow.place(p,siteYaw,12.5,1,12.5);
         if(main) discs.place(p,siteYaw,14,1,14);
       } else fixture(p,main,false);
       if(!main && u>=171 && (u-171)%36===0) discs.place(p,siteYaw,8,1,8);
@@ -1325,13 +1452,14 @@ export function buildExpansionHalls(api) {
   function finish() {
     structure();gates();wallCorners();bridgeMouths();furnish();courtLining();
     for(const assembly of [post,arches,coffer,hanging,tiers,rings,screens,doorways,courtside,portals,lamps,
-                           recessLamps,plinths,borders,footing,cornice,corners,upper,pools,stars,diffusers,dark,discs,glow,ceilingEdge,head,jamb,...nave.parts]) assembly.emit(group);
+                           recessLamps,washers,cabinets,counters,plinths,borders,footing,cornice,corners,upper,pools,stars,diffusers,dark,discs,glow,ceilingEdge,head,jamb,...nave.parts]) assembly.emit(group);
     racks(riwaq,'Riwaq • Zamzam stations','Zone 1 • four-barrel Zamzam cart',stations,group);
     racks(riwaq,'Riwaq • Quran shelves','Zone 1 • Quran shelves',shelves,group);
     racks(riwaq,'Riwaq • green mushaf rahals','Zone 1 • green mushaf rahals',greenStands,group);
     racks(riwaq,'Riwaq • burgundy mushaf rahals','Zone 1 • burgundy mushaf rahals',burgundyStands,group);
     racks(riwaq,'Riwaq • Zamzam dispensers','Zone 1 • Zamzam dispensers',dispensers,group);
-    architecture.add(group,marbleSheen(footprint,edge,joined(post,nave.piers),tiers,joined(rings,nave.heroes),hanging));
+    architecture.add(group,marbleSheen(footprint,edge,joined(post,nave.piers),tiers,joined(rings,nave.heroes),hanging,north,east));
+    architecture.add(skylightAir({wells:nave.wells,radius:3.9,top:nave.rim,floor:.05}));
     return carpet.finish(architecture);
   }
   return {support,wall,finish,contains};

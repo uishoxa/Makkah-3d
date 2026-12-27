@@ -171,3 +171,147 @@ export function buildLife(scene, gates) {
   scene.add(mesh);
   return mesh;
 }
+
+// Shafts of light under the nave skylights, with the dust that shows them.
+// Both read one level and one colour from the presets and add no light
+// objects. `wells` are the axes in plan, `top` and `floor` the two ends.
+const airlight = {
+  // Keep the bloom weight stored in the target alpha.
+  transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor,
+  blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor
+};
+export function skylightAir({wells, radius, top, floor}) {
+  const uniforms = {level: dials.beam, tint: dials.beamTint, time: dials.time,
+    extent: {value: new THREE.Vector3(floor, top, radius)}};
+  const group = new THREE.Group();
+  group.name = 'Zone 1 • nave daylight';
+  const mark = (object, name, order) => {
+    object.name = name;
+    object.renderOrder = order;
+    object.frustumCulled = false;
+    object.userData.sunlit = true;
+    group.add(object);
+  };
+
+  // A closed drum drawn from its inner side, so one fragment covers each ray
+  // from outside, from inside and from above. The light along the ray is
+  // summed in four jittered steps through a density that is zero at the rim.
+  const drum = new THREE.CylinderGeometry(radius, radius, top - floor, 24, 1, false);
+  const shafts = new THREE.InstancedMesh(drum, new THREE.ShaderMaterial({
+    ...airlight, name: 'Nave light shaft', side: THREE.BackSide, uniforms,
+    vertexShader: /* glsl */`
+      varying vec3 vRay;
+      varying vec3 vEye;
+      void main() {
+        vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.);
+        vec3 centre = (modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.)).xyz;
+        vRay = world.xyz - cameraPosition;
+        vEye = cameraPosition - centre;
+        gl_Position = projectionMatrix * viewMatrix * world;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform float level, time;
+      uniform vec3 tint, extent;
+      varying vec3 vRay, vEye;
+      void main() {
+        float reach = length(vRay), tall = extent.y - extent.x;
+        vec3 ray = vRay / reach;
+        float flat2 = max(dot(ray.xz, ray.xz), 1e-5), near = -dot(vEye.xz, ray.xz) / flat2;
+        vec2 closest = vEye.xz + ray.xz * near;
+        float R2 = extent.z * extent.z;
+        float half_ = sqrt(max(R2 - dot(closest, closest), 0.) / flat2);
+        // The far end is the drawn face. The near end is the rim, the lid or the eye.
+        float t0 = max(near - half_, 0.);
+        if (abs(ray.y) > 1e-4) t0 = max(t0, min((-.5 * tall - vEye.y) / ray.y, (.5 * tall - vEye.y) / ray.y));
+        float t1 = min(near + half_, reach), span = max(t1 - t0, 0.);
+        // Interleaved noise moves every frame and hides the four steps.
+        float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * floor(mod(time * 24., 64.)), vec2(.06711056, .00583715))));
+        float sum = 0.;
+        for (int i = 0; i < 4; i++) {
+          vec3 p = vEye + ray * (t0 + span * (float(i) + grain) * .25);
+          float r2 = dot(p.xz, p.xz) / R2, high = p.y / tall + .5;
+          // Eight glazing bars leave faint lanes, and thin haze drifts through.
+          float lanes = .84 + .16 * cos(8. * atan(p.z, p.x + 1e-4)) * smoothstep(.02, .30, r2);
+          float haze = .86 + .14 * sin(p.x * .9 + p.y * .55 + time * .21) * sin(p.z * 1.1 - p.y * .37 - time * .17);
+          sum += max(1. - r2 * r2, 0.) * (.24 + .76 * high * high) * smoothstep(0., .07, high) * smoothstep(1., .95, high) * lanes * haze;
+        }
+        float depth = sum * .25 * span;
+        // Looking along a shaft sums far more air, so ease it off.
+        float along = 1. - .72 * ray.y * ray.y;
+        float a = level * (1. - exp(-.135 * depth)) * along * smoothstep(105., 38., t0);
+        gl_FragColor = vec4(tint * (1. + .02 * (grain - .5)), a);
+      }`
+  }), wells.length);
+  const pose = new THREE.Matrix4();
+  wells.forEach((p, i) => shafts.setMatrixAt(i, pose.makeTranslation(p.x, (top + floor) / 2, p.y)));
+  finishInstances(shafts, true);
+  mark(shafts, 'Zone 1 • nave light shafts', 4);
+
+  // Where each shaft lands: a soft patch crossed by the shadow of the bars.
+  const patch = new THREE.InstancedMesh(new THREE.PlaneGeometry(radius * 2.7, radius * 2.7).rotateX(-Math.PI / 2),
+    new THREE.ShaderMaterial({...airlight, name: 'Nave light patch', uniforms, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      vertexShader: /* glsl */`
+        varying vec2 at;
+        void main() { at = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.); }`,
+      fragmentShader: /* glsl */`
+        uniform float level;
+        uniform vec3 tint;
+        varying vec2 at;
+        void main() {
+          float r = length(at), k = abs(fract(atan(at.y, at.x) * 1.2732395 + .5) - .5);
+          float bars = 1. - .22 * smoothstep(.10, .0, k * r) * smoothstep(.08, .3, r);
+          float ring = 1. - .16 * smoothstep(.10, .0, abs(r - .42));
+          gl_FragColor = vec4(tint, level * .17 * pow(max(1. - r * r, 0.), 1.6) * bars * ring);
+        }`
+    }), wells.length);
+  wells.forEach((p, i) => patch.setMatrixAt(i, pose.makeTranslation(p.x, .024, p.y)));
+  finishInstances(patch, true);
+  mark(patch, 'Zone 1 • nave light patches', 2);
+
+  // Dust drifts through the whole nave. `inside` is one within a shaft, where
+  // each speck flashes warm as it turns, and near zero in the dim air between.
+  const each = 150, count = each * wells.length;
+  const position = new Float32Array(count * 3), seeds = new Float32Array(count * 4);
+  let seed = 52361;
+  const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
+  wells.forEach((p, w) => {
+    for (let k = 0; k < each; k++) {
+      const i = w * each + k, a = TAU * random(), r = radius * (random() < .72 ? Math.sqrt(random()) : 1 + .9 * random());
+      position.set([p.x + r * cos(a), floor + .5 + (top - floor - 2.5) * random(), p.y + r * sin(a)], i * 3);
+      seeds.set([random(), random(), random(), r / radius], i * 4);
+    }
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  geometry.setAttribute('seed', new THREE.BufferAttribute(seeds, 4));
+  geometry.computeBoundingSphere();
+  const motes = new THREE.Points(geometry, new THREE.ShaderMaterial({
+    ...airlight, name: 'Nave dust', uniforms,
+    vertexShader: /* glsl */`
+      attribute vec4 seed;
+      uniform float level, time;
+      uniform vec3 tint;
+      varying vec4 glow;
+      void main() {
+        float t = time * (.07 + .10 * seed.y) + seed.x * 6.2832;
+        vec3 p = position + vec3(.45 * sin(t), .55 * sin(t * .61 + seed.z * 6.), .45 * cos(t * .83));
+        vec4 view = modelViewMatrix * vec4(p, 1.);
+        float inside = 1. - smoothstep(.72, 1.12, seed.w + .06 * sin(t * 1.3));
+        float turn = .5 + .5 * sin(time * (.9 + 1.6 * seed.z) + seed.y * 40.);
+        float flash = .30 + .70 * turn * turn * turn;
+        glow = vec4(mix(tint, vec3(1., .80, .48), .45) * 1.7,
+          level * mix(.07, 1.25 * flash, inside) * smoothstep(70., 22., -view.z) * smoothstep(.4, 1.2, -view.z));
+        gl_Position = projectionMatrix * view;
+        gl_PointSize = clamp((9. + 15. * seed.z) / max(.5, -view.z), 1.2, 4.5);
+      }`,
+    fragmentShader: /* glsl */`
+      varying vec4 glow;
+      void main() {
+        float r = length(gl_PointCoord - .5) * 2.;
+        gl_FragColor = vec4(glow.rgb, glow.a * max(0., 1. - r));
+      }`
+  }));
+  motes.layers.set(3);
+  mark(motes, 'Zone 1 • nave dust', 5);
+  return group;
+}

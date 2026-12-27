@@ -89,7 +89,7 @@ function makeTerrain() {
 
 // UVs are measured in metres. A derivative-filtered secondary grid keeps the
 // dark inlays sharp at eye level without producing moiré from the plan camera.
-const stonePattern = /* glsl */`
+export const stonePattern = /* glsl */`
   float tileHash(vec2 p) {
     vec3 h = fract(vec3(p.xyx) * vec3(.1031,.1030,.0973));
     h += dot(h, h.yzx + 33.33);

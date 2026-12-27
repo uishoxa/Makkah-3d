@@ -254,6 +254,142 @@ export function bounceFinishes() {
 export const floorPool=(w,d=w)=>new THREE.PlaneGeometry(w,d).rotateX(-PI/2);
 export const ceilingHalo=(w,d=w)=>new THREE.PlaneGeometry(w,d).rotateX(PI/2);
 
+// Service fittings for the prayer halls. These use the box, drum and panel
+// helpers of an Assembly, which keep stone courses at their real size.
+export const COUNTER=Object.freeze({width:3.1,depth:.64,height:1.62});
+// Plumbed Zamzam counter: a marble bench on a dark kick, tall gooseneck taps
+// over a grated steel trough, and clean cups in tubes at both ends.
+export function zamzamCounter(part, m) {
+  const {width:w,depth:d}=COUNTER, z=d/2-.03, back=-d/2;
+  part.box(m.granite,w-.10,.14,d-.10,0,.07,-.02);
+  part.box(m.stone,w,.68,d-.04,0,.48,-.02);
+  for (const x of [-1.02,0,1.02]) {
+    part.box(m.trim,.92,.50,.03,x,.48,z-.01);
+    part.box(m.pierced,.78,.36,.02,x,.48,z+.012,0,.42);
+  }
+  part.box(m.trim,w+.06,.07,d+.02,0,.855,0);
+  part.box(m.brass,w+.04,.018,d+.035,0,.812,0);
+  // The trough is a dark slot. Its removable tray stands on a folded rim.
+  part.box(m.void,2.16,.012,.30,0,.894,.09);
+  for (const s of [-1,1]) {
+    part.box(m.steel,2.24,.028,.026,0,.905,.09+s*.160);
+    part.box(m.steel,.026,.028,.32,s*1.107,.905,.09);
+  }
+  for (let i=0;i<30;i++) part.box(m.steel,.020,.012,.29,(i-14.5)*.0725,.907,.09);
+  part.box(m.stone,w-.10,.60,.09,0,1.19,back+.05);
+  part.box(m.trim,w,.075,.15,0,1.525,back+.075);
+  part.box(m.brass,w-.02,.016,.165,0,1.478,back+.075);
+  part.panel(m.zamzam,.96,.22,0,1.27,back+.098);
+  for (const x of [-.92,-.58,.58,.92]) {
+    // Swan neck: a riser, a half-round bend and a short outlet.
+    part.drum(m.steel,.030,.030,.89,.915,12,x,-.13);
+    part.drum(m.steel,.0115,.0115,.90,1.20,8,x,-.13);
+    part.add(m.steel,new THREE.TorusGeometry(.085,.0115,6,14,PI).rotateY(PI/2),x,1.20,-.045);
+    part.drum(m.steel,.0115,.0115,1.13,1.20,8,x,.04);
+    part.drum(m.brass,.016,.016,1.105,1.135,8,x,.04);
+    part.box(m.brass,.016,.085,.016,x,1.02,-.108);
+  }
+  for (const s of [-1,1]) for (const [k,x] of [1.22,1.36].entries()) {
+    part.drum(m.steel,.056,.056,.89,.93,14,s*x,.08);
+    part.drum(m.cup,.040,.034,.92,k?1.20:1.27,12,s*x,.08);
+    part.drum(m.steel,.050,.050,1.06,1.072,14,s*x,.08);
+  }
+}
+
+// Flush service cabinet: bronze frame, walnut leaf with a sunk panel, a slot
+// pull and a small engraved plate.
+export function serviceCabinet(part, m, w, h, x, y, z, yaw=0) {
+  const c=cos(yaw), s=sin(yaw), at=(dx,dz)=>[x+dx*c+dz*s, z+dz*c-dx*s];
+  const box=(mat,bw,bh,bd,dx,dy,dz,period)=>{const [px,pz]=at(dx,dz);part.box(mat,bw,bh,bd,px,y+dy,pz,yaw,period);};
+  box(m.walnut,w-.07,h-.07,.030,0,0,.010,1);
+  for (const e of [-1,1]) {
+    box(m.bronze,.045,h,.050,e*(w-.045)/2,0,.012);
+    box(m.bronze,w,.045,.050,0,e*(h-.045)/2,.012);
+    // Raised beads round the sunk panel.
+    box(m.brass,.010,h-.27,.012,e*(w/2-.115),-.03,.029);
+    box(m.brass,w-.23,.010,.012,0,-.03+e*(h/2-.135),.029);
+  }
+  box(m.brass,.022,.16,.026,w/2-.075,-.02,.036);
+  const [px,pz]=at(0,.0275);
+  part.panel(m.service,.22,.11,px,y+h/2-.095,pz,0,yaw);
+}
+
+// A thin backlit marker in a bronze tray, readable down the aisle.
+export function exitMarker(part, m, w, x, y, z, yaw=0) {
+  const h=w*.36, c=cos(yaw), s=sin(yaw);
+  part.box(m.bronze,w+.05,h+.05,.055,x,y,z,yaw);
+  part.panel(m.exit,w,h,x+.029*s,y,z+.029*c,0,yaw);
+}
+
+let service;
+export function serviceFinishes() {
+  if (service) return service;
+  const paint=(w,h,draw)=>{
+    const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
+    const ctx=canvas.getContext('2d');draw(ctx,w,h);
+    return configure(new THREE.CanvasTexture(canvas),true,false);
+  };
+  const arabic=(ctx,text,x,y,size,width)=>{
+    ctx.save();ctx.direction='rtl';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.font=`700 ${size}px "Haram Naskh","Noto Naskh Arabic","Traditional Arabic",serif`;
+    ctx.fillText(text,x,y,width);ctx.restore();
+  };
+  const latin=(ctx,text,x,y,size,width)=>{
+    ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=`600 ${size}px "Segoe UI",Arial,sans-serif`;
+    ctx.fillText(text,x,y,width);
+  };
+  const exit=paint(512,184,(ctx,w,h)=>{
+    ctx.fillStyle='#04683f';ctx.fillRect(0,0,w,h);
+    ctx.strokeStyle='#e9fff2';ctx.lineWidth=4;ctx.strokeRect(9,9,w-18,h-18);
+    ctx.fillStyle='#f4fff8';
+    arabic(ctx,'مخرج',170,66,84,230);latin(ctx,'EXIT',170,138,52,230);
+    // Doorway and running figure.
+    ctx.fillRect(338,32,120,120);ctx.fillStyle='#04683f';ctx.fillRect(350,44,96,108);
+    ctx.strokeStyle=ctx.fillStyle='#f4fff8';ctx.lineCap=ctx.lineJoin='round';ctx.lineWidth=13;
+    ctx.beginPath();ctx.arc(408,62,10,0,2*PI);ctx.fill();
+    ctx.beginPath();ctx.moveTo(400,80);ctx.lineTo(390,110);ctx.lineTo(412,124);ctx.lineTo(404,146);
+    ctx.moveTo(390,110);ctx.lineTo(372,128);ctx.lineTo(354,126);ctx.stroke();
+    ctx.lineWidth=9;ctx.beginPath();ctx.moveTo(400,82);ctx.lineTo(422,98);ctx.lineTo(434,88);ctx.moveTo(398,82);ctx.lineTo(376,88);ctx.lineTo(368,104);ctx.stroke();
+  });
+  const zamzam=paint(1024,236,(ctx,w,h)=>{
+    ctx.fillStyle='#e9dcc0';ctx.fillRect(0,0,w,h);
+    ctx.strokeStyle='#8b6530';ctx.lineWidth=7;ctx.strokeRect(12,12,w-24,h-24);
+    ctx.lineWidth=2;ctx.strokeRect(24,24,w-48,h-48);
+    ctx.fillStyle='#14563f';arabic(ctx,'ماء زمزم',w/2,92,124,760);
+    ctx.fillStyle='#5f4420';latin(ctx,'Zamzam Water',w/2,186,48,760);
+  });
+  const plate=paint(256,128,(ctx,w,h)=>{
+    ctx.fillStyle='#c39a55';ctx.fillRect(0,0,w,h);
+    ctx.strokeStyle='#513514';ctx.lineWidth=5;ctx.strokeRect(7,7,w-14,h-14);
+    ctx.fillStyle='#8c1f16';
+    // Extinguisher pictogram beside its two-line label.
+    ctx.fillRect(34,46,30,60);ctx.beginPath();ctx.arc(49,48,15,PI,0);ctx.fill();ctx.fillRect(43,22,12,14);
+    ctx.lineWidth=5;ctx.strokeStyle='#8c1f16';ctx.beginPath();ctx.moveTo(54,27);ctx.quadraticCurveTo(80,30,76,70);ctx.stroke();
+    ctx.fillStyle='#3a2410';arabic(ctx,'طفاية حريق',168,46,40,140);latin(ctx,'FIRE',168,92,30,140);
+  });
+  // Quarter-sawn walnut: straight grain with a few darker lines.
+  const grain=paint(128,256,(ctx,w,h)=>{
+    ctx.fillStyle='#5d3a22';ctx.fillRect(0,0,w,h);
+    for (let i=0;i<64;i++) {
+      const x=(i*37.7)%w;
+      ctx.strokeStyle=i%5 ? 'rgba(122,80,48,.35)' : 'rgba(38,20,10,.42)';ctx.lineWidth=.6+(i*7%5)*.35;
+      ctx.beginPath();ctx.moveTo(x,0);ctx.bezierCurveTo(x+4*sin(i),h*.3,x-5*cos(i),h*.7,x+2*sin(i*3),h);ctx.stroke();
+    }
+  });
+  const standard=(color,opts)=>new THREE.MeshStandardMaterial({color,...opts});
+  return service={
+    // The shared name selects the backlit sign tier in js/atmosphere.js.
+    exit:standard(0xffffff,{name:'Illuminated direction board',map:exit,roughness:.42}),
+    zamzam:standard(0xffffff,{name:'Zamzam counter plaque',map:zamzam,roughness:.5}),
+    service:standard(0xffffff,{name:'Service cabinet plate',map:plate,roughness:.38,metalness:.35}),
+    steel:standard(0xc3c7c8,{name:'Brushed stainless',...metal(.30,.95)}),
+    track:standard(0x9b9c99,{name:'Rolled steel track',...metal(.50,.72,.5)}),
+    walnut:standard(0xffffff,{name:'Plain walnut',map:grain,roughness:.46}),
+    cup:standard(0xf8f6ee,{roughness:.44}),
+    void:standard(0x15130f,{roughness:.8})
+  };
+}
+
 // Free-standing bilingual sign, readable from both sides.
 export function wayfindingStand(part, brass, board) {
   part.add(brass,lathe([[0,0],[.235,0],[.24,.014],[.215,.032],[.07,.052],[.03,.085],[.021,.12],

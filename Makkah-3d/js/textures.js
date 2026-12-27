@@ -220,6 +220,85 @@ function brushed() {
   return image('Drawn metal • ORM',orm,n);
 }
 
+// Air-conditioning metalwork. `louvre` is one framed panel of inclined blades
+// and tiles round a shaft. `pierced` is a square repeat of an interlaced
+// grille. The metal and the dark plenum behind it share one height field, so
+// the coverage, polish and relief always break along the same edge.
+function airGrille(kind) {
+  const n=512, louvre=kind==='louvre', random=seeded(louvre?3391:4127);
+  const rgb=pixels(n), orm=pixels(n), h=new Float32Array(n*n);
+  const line=(d,w)=>clamp((w-Math.abs(d))*n*.5+.5), wrap=x=>x-Math.round(x);
+  for (let y=0,k=0;y<n;y++) {
+    const drawn=random()-.5;
+    for (let x=0;x<n;x++,k++) {
+      const i=4*k, u=(x+.5)/n, v=(y+.5)/n, grain=.6*drawn+.4*(random()-.5);
+      let solid, height, lip=0;
+      if (louvre) {
+        // Eleven blades slope down and outwards to a rolled lip.
+        const border=Math.max(line(wrap(u),.030),line(wrap(v),.034)), t=(v*11)%1;
+        const blade=t<.70 ? 1 : 0;
+        lip=blade*clamp((t-.54)*9);
+        solid=Math.max(border,blade);
+        height=Math.max(border*1.5, blade*(.25+1.15*t));
+        if (!blade && !border) height=-.55;
+      } else {
+        // Two octagon chains woven over a diagonal lattice.
+        const a=wrap(u*2), b=wrap(v*2), c=wrap(u*2+.5), d=wrap(v*2+.5);
+        const oct=(p,q)=>Math.max(Math.abs(p),Math.abs(q),(Math.abs(p)+Math.abs(q))*.7071);
+        const strap=Math.max(line((oct(a,b)-.36)/2,.027),line((oct(c,d)-.36)/2,.027),
+          line((oct(a,b)-.15)/2,.021),line((Math.abs(a)-Math.abs(b))/2.83,.019));
+        solid=strap; lip=strap*.5; height=strap*1.2-.3;
+      }
+      const tone=1+.10*grain;
+      // Bronze blades with a cleaner, brighter lip. The grille is gilded.
+      const cast=louvre ? [168+62*lip,124+62*lip,72+48*lip] : [226,172,96], well=louvre ? [26,18,11] : [74,50,27];
+      for (let c=0;c<3;c++) rgb[i+c]=tone*(solid ? cast[c] : well[c]);
+      rgb[i+3]=255;
+      h[k]=height;
+      orm[i]=255*(solid ? .80+.20*lip : .22);
+      orm[i+1]=255*(solid ? .36-.10*lip+.08*grain : .90);
+      orm[i+2]=255*(solid ? .96 : .05);
+      orm[i+3]=255;
+    }
+  }
+  return layers(kind,image(kind,rgb,n,true),h,orm,louvre?1.9:1.5,true,true);
+}
+
+// Footfall on an indoor avenue. `along` and `across` are its axes in site
+// metres, `reach` its two ends and `half` its half width. The middle is worn
+// smooth in an uneven band, the margins and the joints stay drier. The same
+// curve drives the reflection film above it, so both change together.
+export const footfall = /* glsl */`
+  float walkedPath(vec2 at) {
+    float drift=.85*sin(at.x*.108)+.45*sin(at.x*.287+1.3);
+    float d=(abs(at.y+drift)-1.4)/3.3;
+    return exp(-d*d);
+  }`;
+export function walkedAvenue(source,{along,across,reach,half}) {
+  const m=source.clone(), compile=source.onBeforeCompile;
+  const key=source.customProgramCacheKey()+'-avenue';
+  m.customProgramCacheKey=()=>key;
+  m.onBeforeCompile=function(shader,renderer) {
+    compile.call(source,shader,renderer);
+    Object.assign(shader.uniforms,{avenueAlong:{value:along},avenueAcross:{value:across},
+      avenueReach:{value:new THREE.Vector3(...reach,half)}});
+    shader.vertexShader='uniform vec2 avenueAlong,avenueAcross; varying vec2 vAvenue;\n'+shader.vertexShader.replace(
+      '#include <project_vertex>',`#include <project_vertex>
+      vec2 avenuePoint=(modelMatrix*vec4(transformed,1.)).xz;
+      vAvenue=vec2(dot(avenuePoint,avenueAlong),dot(avenuePoint,avenueAcross));`);
+    shader.fragmentShader='uniform vec3 avenueReach; varying vec2 vAvenue;\n'+footfall+shader.fragmentShader.replace(
+      '#include <metalnessmap_fragment>',`
+      float avenue=smoothstep(avenueReach.x-12.,avenueReach.x+6.,vAvenue.x)*(1.-smoothstep(avenueReach.y-3.,avenueReach.y+6.,vAvenue.x))
+        *(1.-smoothstep(avenueReach.z-.2,avenueReach.z+.6,abs(vAvenue.y)));
+      float margin=smoothstep(5.5,avenueReach.z,abs(vAvenue.y));
+      roughnessFactor+=avenue*(1.-seam)*(.085*margin-.075*walkedPath(vAvenue)+.030*(variation-.5));
+      roughnessFactor=clamp(roughnessFactor+avenue*.08*grout,.05,.86);
+      diffuseColor.rgb*=1.-avenue*(.030*margin+.05*grout);
+      #include <metalnessmap_fragment>`);
+  };
+  return m;
+}
+
 // A clone changes only the sampling transform. Identical source, wrapping
 // and filters let Three share the GPU storage between different UV scales.
 function slab() {
@@ -233,7 +312,8 @@ function slab() {
 
 export function surface(kind, artwork) {
   const key=artwork||kind;
-  if (!cache.has(key)) cache.set(key, artwork ? cloth(kind,artwork) : kind==='slab' ? slab() : stone(kind));
+  if (!cache.has(key)) cache.set(key, artwork ? cloth(kind,artwork) : kind==='slab' ? slab() :
+    kind==='louvre' || kind==='pierced' ? airGrille(kind) : stone(kind));
   return cache.get(key);
 }
 export function metal(roughness=.28, metalness=.93, intensity=.95) {
