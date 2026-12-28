@@ -24,12 +24,19 @@ Walkable 3D model of Masjid al-Haram in Three.js r187. ES modules, no build step
 - Check for zero console errors before committing.
 - After an upgrade, compare it with the previous version from the same cameras in Day, Sunset and Night, and show the user the before and after.
 
-## Working across tools
+## Git workflow
 
-1. Start from an up-to-date `main` and work on a new branch.
-2. Make one upgrade per branch. Run the checks below.
-3. Update the version, feature table, limitations and next steps here. Add the details to the end of `docs/HISTORY.md`.
-4. Merge to `main` through a pull request before switching tools, so that the other tool starts from the same code. Do not force-push.
+The user set these rules for every tool, so that Claude Code and Codex always start from the same code. `CLAUDE.md` repeats them. Keep both copies the same.
+
+1. Work directly on `main`. Pull the latest `main` before starting any work.
+2. Do not create other branches or pull requests unless technically required.
+3. After each task is complete and tested, commit and push directly to `main`.
+4. Update `AGENTS.md` and `docs/HISTORY.md` when appropriate.
+5. Never force-push or overwrite existing work. If a push is rejected, fetch and merge first.
+6. After pushing, verify that GitHub's `main` contains the latest changes.
+7. If the environment blocks direct pushes to `main`, tell the user explicitly.
+
+In this file, update the version, feature table, limitations and next steps. Add the details of each new version to the end of `docs/HISTORY.md`.
 
 ## Completed features
 
@@ -112,7 +119,7 @@ URL hashes open a stop directly: `mataf`, `hijr`, `riwaq`, `hall`, `safa`, `masa
 4. Check moving views on real hardware for shimmer in the cloth, stone joints and reflections.
 5. Only then add new scope, such as ambient audio, a guided camera path, touch controls or crowds.
 
-## Checks before a merge
+## Checks before a push
 
 - The page loads and all 14 stops render in Day, Sunset and Night with no console or shader errors.
 - One light casts shadows, `shadowMap.autoUpdate` is false and `camera.far` is 2500.
