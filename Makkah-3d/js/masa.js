@@ -1,7 +1,10 @@
 import * as THREE from 'three';
+import { dials } from './dials.js';
 import { groundStone } from './atmosphere.js';
-import { configure, metal, surface as finishSet } from './textures.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
+import { configure, metal, relief, unmixed, surface as finishSet } from './textures.js';
 import { finishInstances } from './instances.js';
+import { bounceFinishes } from './fittings.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PLAN } from './world.js';
 
@@ -166,28 +169,50 @@ function finishes(scene,riwaq) {
       .replace('#include <map_fragment>',`
         bool isTrim=max(vColor.r,max(vColor.g,vColor.b))<.045;
         vec2 dxUv=dFdx(vMapUv),dyUv=dFdy(vMapUv);
+        // Shared with the other jointed stone, see varyLargeSurfaces.
+        vec2 pick=blockHash(vMapUv,vBay), stoneUv=vMapUv+blockShift(pick);
+        diffuseColor.rgb*=blockTone(pick);
         vec3 tileNormal;
         vec3 finish;
         if(isTrim){
-          diffuseColor.rgb*=textureGrad(trimBase,vMapUv,dxUv,dyUv).rgb*2.25;
-          tileNormal=textureGrad(trimNormal,vMapUv,dxUv,dyUv).xyz;
-          finish=textureGrad(trimORM,vMapUv,dxUv,dyUv).rgb;
+          diffuseColor.rgb*=textureGrad(trimBase,stoneUv,dxUv,dyUv).rgb*2.25;
+          tileNormal=textureGrad(trimNormal,stoneUv,dxUv,dyUv).xyz;
+          finish=textureGrad(trimORM,stoneUv,dxUv,dyUv).rgb;
           totalEmissiveRadiance*=.26;
         }else{
-          diffuseColor.rgb*=textureGrad(map,vMapUv,dxUv,dyUv).rgb;
-          tileNormal=textureGrad(normalMap,vMapUv,dxUv,dyUv).xyz;
-          finish=textureGrad(roughnessMap,vMapUv,dxUv,dyUv).rgb;
+          diffuseColor.rgb*=textureGrad(map,stoneUv,dxUv,dyUv).rgb;
+          tileNormal=textureGrad(normalMap,stoneUv,dxUv,dyUv).xyz;
+          finish=textureGrad(roughnessMap,stoneUv,dxUv,dyUv).rgb;
         }`)
       .replace('#include <normal_fragment_maps>','normal=normalize(tbn*(tileNormal*2.-1.));')
       .replace('#include <roughnessmap_fragment>','float roughnessFactor=finish.g;')
       .replace('#include <aomap_fragment>','reflectedLight.indirectDiffuse*=finish.r;');
   };
+  const bounce=bounceFinishes();
+  // Clear face-on, a cool teal edge where the curve turns away.
+  const guardGlass=solid({color:0xd8f1f2,envMap,roughness:.08,metalness:0,transparent:true,opacity:.05,
+    side:THREE.DoubleSide,depthWrite:false,forceSinglePass:true});
+  guardGlass.customProgramCacheKey=()=>'curved-guard-glass';
+  guardGlass.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+      float guardEdge=pow(1.-abs(dot(normalize(vNormal),normalize(vViewPosition))),2.6);
+      outgoingLight=mix(outgoingLight,outgoingLight*vec3(.22,.66,.64)+vec3(.004,.030,.029),min(1.,guardEdge*1.5));
+      diffuseColor.a=mix(.030,.50,guardEdge);
+      #include <opaque_fragment>`);
+  };
   return {
+    guardGlass,steel:solid({...metal(.22,.9,.92),color:0xb4b9bc}),
+    vent:solid({...inlayOffset,roughness:.42,metalness:.55,envMap,map:texture(256,32,(c,w,h)=>{
+      c.fillStyle='#c9c4b8';c.fillRect(0,0,w,h);c.fillStyle='#15130f';
+      for(let i=0;i<32;i++) c.fillRect(i*8+2,5,4,h-10);
+    })}),
+    ventTrim:solid({...inlayOffset,...metal(.3,.9,1)}),
+    floorBounce:bounce.floor,ceilingBounce:bounce.ceiling,wallBounce:bounce.wall,
     block, metal:solid(metal(.25,.93,1.06)),
-    coffer:solid({map:pattern,bumpMap:pattern,bumpScale:.19,emissiveMap:pattern,emissive:0x95836e}),
-    pane:lit({map:mesh}), fret:solid({map:diamonds,bumpMap:diamonds,bumpScale:.12}),
+    coffer:solid({map:pattern,...relief(pattern,1.5),emissiveMap:pattern,emissive:0x95836e}),
+    pane:lit({map:mesh}), fret:solid({map:diamonds,...relief(diamonds,1.0)}),
     band:solid({map:inscription(),side:THREE.BackSide,emissive:0x412604}),
-    dial:lit({map:clockFace()}), relief:solid({map:trim,bumpMap:trim,bumpScale:.32}),
+    dial:lit({map:clockFace()}), relief:solid({map:trim,...relief(trim,1.9)}),
     light:lit({}), tube:solid({emissive:0x00ff58,emissiveIntensity:2,toneMapped:false}),
     glow:lit({map:halo,transparent:true,opacity:.46,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,forceSinglePass:true}),
     glass:solid({color:0xc2ecf6,envMap,roughness:.12,metalness:0,transparent:true,opacity:.13,
@@ -267,13 +292,17 @@ function paving(world,m) {
   const marble=world.walkableFloors[0].material;
   return new THREE.ShaderMaterial({
     ...inlayOffset,
-    uniforms:{courtyardSky:{value:null},maxMip:{value:0},lightMode:{value:1},
+    uniforms:{mirrorMap:{value:null},mirrorMatrix:{value:new THREE.Matrix4()},mirrorLevel:{value:-100},
+      courtyardSky:{value:null},maxMip:{value:0},lightMode:{value:1},
       rockMap:{value:marble.map}, screenMap:{value:m.pane.map},
       finishMap:{value:marble.roughnessMap}, polishMap:{value:marble.normalMap}},
     vertexShader:`
       varying vec3 point, eye;
+      varying vec4 mirrorUv;
+      uniform mat4 mirrorMatrix;
       void main(){
         point=position;
+        mirrorUv=mirrorMatrix*modelMatrix*vec4(position,1.);
         eye=(inverse(modelMatrix)*vec4(cameraPosition,1.)).xyz;
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
       }`,
@@ -283,6 +312,10 @@ function paving(world,m) {
       uniform int lightMode;
       uniform mat4 modelMatrix;
       uniform sampler2D rockMap, screenMap, finishMap, polishMap;
+      ${unmixed}
+      uniform sampler2D mirrorMap;
+      uniform float mirrorLevel;
+      varying vec4 mirrorUv;
       varying vec3 point, eye;
       float stripe(float d,float r,float footprint) {
         float aa=max(.0001,footprint);
@@ -297,8 +330,11 @@ function paving(world,m) {
         float aisle=step(-103.5,p.x)*step(p.x,238.5);
         vec2 cell=floor(p/vec2(1.5,1.1));
         float variation=fract(sin(dot(cell,vec2(17.2,75.83)))*275.12);
-        vec2 uv=mat2(.8,.6,-.6,.8)*p*.134;
-        vec3 plate=texture2D(rockMap,uv).rgb;
+        float other=fract(sin(dot(cell,vec2(61.7,23.19)))*419.27);
+        // Every slab takes its veins from another part of the quarry.
+        vec2 laid=mat2(.8,.6,-.6,.8)*p*.134, uv=laid+vec2(variation,other)*unmixed(variation);
+        vec3 plate=texture2D(rockMap,uv).rgb*(1.+(other-.5)*vec3(.055,.004,-.065));
+        float scuff=texture2D(finishMap,laid.yx*7.3).g-.19;
         // Differentiate continuous metres, before mod() introduces tile seams.
         vec2 span=fwidth(p);
         float radial=fwidth(rim);
@@ -309,7 +345,7 @@ function paving(world,m) {
         float edge=exp(-max(0.,11.-abs(p.y))*.8);
         vec2 pier=abs(vec2(repeatAt(p.x-4.5,9.),abs(p.y)-10.65));
         float clearance=length(max(pier-.71,0.));
-        float ao=aisle*(.14*edge+.26*exp(-clearance*2.2));
+        float ao=aisle*(.14*edge+.22*exp(-clearance*2.0)+.36*exp(-clearance*8.5));
         // The eight round pillars in each drum are offset by half a bay.
         // Fold to one octant without an atan or a per-fragment loop.
         vec2 v=abs(vec2(p.x-(p.x<67.5?-121.:256.),p.y));
@@ -323,11 +359,11 @@ function paving(world,m) {
         vec3 ray=(point-eye)/max(.16,eye.y-point.y);
         // Reuse the filtered joint mask in the finish and the analytic
         // reflection lobe. The polish normal follows the rotated slab UVs.
-        float rough=mix(texture2D(finishMap,uv).g,.68,joint);
+        float rough=mix(texture2D(finishMap,uv).g+.030*(variation-.5)+.5*scuff,.78,max(joint,.85*inlay));
         vec2 offset=mod(p+vec2(.75,.55),vec2(1.5,1.1))-vec2(.75,.55);
         vec2 lip=smoothstep(.002,.006,abs(offset))*(1.-smoothstep(.006,.014,abs(offset)));
         vec2 tilt=mat2(.8,-.6,.6,.8)*(texture2D(polishMap,uv).rg*2.-1.);
-        tilt-=.075*sign(offset)*lip*(1.-smoothstep(.005,.026,span));
+        tilt-=.12*sign(offset)*lip*(1.-smoothstep(.005,.026,span));
         stone*=1.+dot(tilt,vec2(-.33,.48));
         ray.xz+=2.*tilt;
         float blur=clamp(.12*length(ray.xz)+1.6*(rough-.155),.08,1.);
@@ -357,15 +393,39 @@ function paving(world,m) {
           stone*=vec3(.94,.81,.73);
         } else if(lightMode==3) {
           sun=vec3(0.);
-          stone*=vec3(.60,.64,.72);
+          stone*=vec3(.60,.54,.45);
         }
         vec2 tube=p+ray.xz*5.4;
         float led=exp(-sq(repeatAt(tube.y,4.)/(.16+.5*blur)))*(1.-smoothstep(8.,10.,abs(tube.y)));
         bounce+=vec3(.006,.56,.28)*led*run(tube.x)*(1.-smoothstep(3.,10.,length(ray.xz)));
         bounce+=vec3(-.05,.115,.033)*run(p.x)*(1.-smoothstep(7.,12.,abs(p.y)));
+        // On the visitor's own level the planar image replaces the analytic
+        // lamp, tube and window lobes. Their diffuse spill is kept.
+        float planar=1.-step(.12,abs(point.y-mirrorLevel));
+        vec3 image=vec3(0.);
+        float polish=0.;
+        if(planar>.5) {
+          float facing=normalize(eye-point).y;
+          vec2 at=mirrorUv.xy/mirrorUv.w+tilt*vec2(.010,.020);
+          float spread=.0010+rough*(.010+.034*facing*facing);
+          image=texture2D(mirrorMap,at).rgb*.28;
+          for(int i=1;i<=3;i++) {
+            vec2 delta=vec2(.23,1.)*float(i)*spread;
+            image+=.12*(texture2D(mirrorMap,at+delta).rgb+texture2D(mirrorMap,at-delta).rgb);
+          }
+          if(any(isnan(image))||any(isinf(image))) image=vec3(0.);
+          float gloss=1.-smoothstep(.06,.46,rough);
+          float calcite=smoothstep(.52,.90,plate.g);
+          polish=(.030+.90*pow(1.-facing,4.3))*mix(.66,1.,calcite)*(.34+.66*gloss*gloss);
+          polish*=(1.-.95*joint)*(1.-.85*inlay);
+          image*=1.-.8*ao;
+          bounce*=.12;
+          bounce+=vec3(-.025,.085,.030)*run(p.x)*(1.-smoothstep(7.,12.,abs(p.y)));
+        }
         float pool=min(length(reflected-vec2(-121.,0.)),length(reflected-vec2(256.,0.)));
         bounce+=vec3(.53,.33,.12)*exp(-sq((pool-2.)/1.2));
-        gl_FragColor=vec4(stone+stone*sun+bounce*(1.15-rough)*(1.-.86*inlay),1.);
+        vec3 shaded=stone+stone*sun+bounce*(1.15-rough)*(1.-.86*inlay);
+        gl_FragColor=vec4(mix(shaded,image,polish),1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
@@ -498,6 +558,9 @@ function pier(m) {
     k.box(dark,.43,.87,.15,0,3.77,s*.74);
     k.box(0xfff8df,.33,.63,.19,0,3.79,s*.8,m.light);
     k.plane(m.glow,1.9,2.2,0,3.79,s*.92,0,0,0xffdf9f);
+    // Wash on the shaft behind the lantern, and a pool at its foot.
+    k.plane(m.wallBounce,1.2,4.6,0,3.9,s*.70,0,s>0?0:PI);
+    k.plane(m.floorBounce,3.4,2.6,0,.028,s*1.95,-PI/2);
   }
   return k;
 }
@@ -525,6 +588,8 @@ function fixtures(m) {
     k.drum(0xfff8ee,.242,.254,6.19,6.25,0,z,12,m.light);
     k.plane(m.glow,2.25,2.25,0,6.15,z,0,PI/2,0xffefd0);
     k.plane(m.glow,2.25,2.25,0,6.15,z,0,0,0xffefd0);
+    k.plane(m.floorBounce,5.2,5.2,0,.030,z,-PI/2);
+    k.plane(m.ceilingBounce,3.8,3.8,0,7.93,z,PI/2);
     const x=2.25*s;
     k.drum(sand,.039,.039,6.93,7.96,x,0,8);
     k.drum(cream,.207,.184,6.72,7.02,x,0,12,m.block);
@@ -590,62 +655,122 @@ function granite() {
     const i=a&255,j=(a+1)&255,k=(b&255)*256,l=((b+1)&255)*256;
     return (1-v)*(field[k+i]*(1-u)+field[k+j]*u)+v*(field[l+i]*(1-u)+field[l+j]*u);
   }
+  // Four octaves over three crossed planes give a solid, seamless field, so
+  // the colour runs on from one boulder to the next. Roughly -1 to 1.
+  function solidNoise(x,y,z) {
+    let sum=0,amp=.62;
+    for(let k=1;k<9;k*=2.03) {
+      sum+=amp*(noise(x*k+17,y*k+z*k*.31)+noise(y*k+91,z*k-x*k*.27)+noise(z*k+53,x*k+y*k*.23));
+      amp*=.55;
+    }
+    return sum;
+  }
+  const strata=[[.70,.53,.39],[.54,.475,.415],[.80,.65,.49],[.45,.375,.315]];
   // The original grain pass consumed one sample per 512² texels before
   // construction. Preserve that exact boulder sequence independently of PBR.
   for(let i=0;i<512*512;i++) random();
   const finish=new THREE.MeshStandardMaterial({vertexColors:true,...finishSet('outcrop')});
   function outcrop(root,center,base) {
     const pieces=[];
-    function boulder(x,y,z,w,h,d,detail) {
-      const g=new THREE.IcosahedronGeometry(1,detail);
+    // The seeded sequence still places and proportions every boulder. The
+    // finer mesh adds ridged octaves, bedding terraces and cut fissures.
+    function boulder(x,y,z,w,h,d,detail,fine) {
+      const g=new THREE.IcosahedronGeometry(1,fine);
       const pos=g.attributes.position,uv=g.attributes.uv;
-      const rgb=new THREE.BufferAttribute(new Float32Array(pos.count*3),3);
       const a=random()*TAU,tilt=random()*.52-.26,offset=random()*70;
-      const tint=new THREE.Color().lerpColors(new THREE.Color(0x756c61),new THREE.Color(0xc3aea0),random());
+      const tint=new THREE.Color().lerpColors(new THREE.Color(0xd0c9c0),new THREE.Color(0xffffff),random());
+      // One draw per vertex of the original mesh keeps later boulders in place.
+      for(let i=60*(detail+1)**2;i>0;i--) random();
+      const ids=new Uint32Array(pos.count),seen=new Map(),P=[],shades=[];
+      const size=min(w,h,d),ca=cos(a),sa=sin(a);
+      const ramp=(lo,hi,v)=>{const t=max(0,min(1,(v-lo)/(hi-lo)));return t*t*(3-2*t);};
       for(let i=0;i<pos.count;i++) {
         let u=pos.getX(i),v=pos.getY(i),t=pos.getZ(i);
+        const key=(Math.round((u+1)*2e4)*40009+Math.round((v+1)*2e4))*40009+Math.round((t+1)*2e4);
+        let id=seen.get(key);
+        if(id!==undefined) {ids[i]=id;continue;}
+        id=ids[i]=seen.size;seen.set(key,id);
+        const du=u,dv=v,dt=t;
         const s=1/max(abs(u),abs(v)*1.08,abs(t),abs(.64*u+.56*v-.7*t),.77);
         const px=u*w+offset+t*d*.44,py=v*h-t*d*.65+offset;
         let disp=0;
-        for(let j=1;j<=16;j*=2) disp+=noise(px*j,py*j)*.169/j;
-        const scale=s*(.91+disp);
+        for(let k=1;k<=16;k*=2) disp+=noise(px*k,py*k)*.169/k;
+        // Sharp crests where the noise crosses zero, weathered hollows between.
+        let ridge=0,amp=.52;
+        for(let k=2.3;k<30;k*=2.17) {
+          const crest=1-abs(noise(px*k+11,py*k-t*k*.6));
+          ridge+=crest*crest*amp;amp*=.5;
+        }
+        const cut=abs(noise(px*1.35+37+.3*noise(px*5,py*5),py*.95-t*1.7));
+        const crack=1-ramp(.018,.125,cut);
+        const scale=s*(.91+disp)+.17*(ridge-.52)-.15*crack*(.5+.5*ridge);
         u*=scale*w;v*=scale*h;t*=scale*d;
         v+=u*tilt+.108*noise(px*3,py*3);
         const split=floor((v+.36*u)*3.3);
         u+=.127*sin(split*4+offset);
         t+=.069*cos(split*7);
         v=.62*v+.38*(split/3.3-.36*u);
-        const X=x+u*cos(a)-t*sin(a),Z=z+u*sin(a)+t*cos(a),Y=y+v;
-        pos.setXYZ(i,X,Y,Z);
-
+        // Thin bedding: treads weather back under each harder lip.
+        const bed=(v+.22*u)*7.5+1.4*noise(px*.9,py*.9),step=bed-floor(bed);
+        const lip=.045*size*(ramp(.12,.42,step)-.6);
+        u+=du*lip;t+=dt*lip;
+        const X=x+u*ca-t*sa,Z=z+u*sa+t*ca,Y=y+v+dv*lip*.3;
+        P.push(X,Y,Z);
+        // Charcoal dust in fissures and under lips, pale worn edges on top.
         const cleft=abs(noise(1.3*X+Z*.4,1.7*Y-Z));
-        const shade=(.87+.39*noise(px*4,py*4)+.32*random())*(.5+.5*min(1,cleft*9))*(.53+.47*min(1,max(0,Y)*.94));
-        rgb.setXYZ(i,tint.r*shade,tint.g*shade,tint.b*shade);
+        const hollow=max(crack,.75*(1-ramp(.03,.19,cleft)),.55*(1-ramp(.05,.26,step)),.6*(1-ramp(.30,.62,ridge)));
+        const worn=ramp(.66,1.0,ridge)*(1-crack);
+        const grain=.90+.20*noise(px*4,py*4)+.10*noise(px*31,py*31);
+        const ground=.62+.38*ramp(0,.7,Y);
+        const lit=grain*ground,dust=[.050,.047,.045],pale=[.90,.80,.66];
+        const warm=ramp(-.42,.42,solidNoise(X*.42,Y*.50,Z*.42)),rust=.62*ramp(-.02,.58,solidNoise(X*.95+40,Y*1.1,Z*.95)),
+          smoke=.55*ramp(.05,.62,solidNoise(X*.7-23,Y*.8+9,Z*.7));
+        [tint.r,tint.g,tint.b].forEach((c,k)=>{
+          let bed=strata[1][k]+(strata[0][k]-strata[1][k])*warm;
+          bed+=(strata[2][k]-bed)*rust;bed+=(strata[3][k]-bed)*smoke;
+          const stone=c*bed*(1-.55*worn)+pale[k]*.55*worn;
+          shades.push(lit*(stone*(1-hollow*.92)+dust[k]*hollow*.92));
+        });
       }
-      g.setAttribute('color',rgb);g.computeVertexNormals();
-      // Project each unshared triangle from its dominant axis so vertical
-      // fractures and the flat top both retain the grain at the same scale.
-      const normal=g.attributes.normal;
-      for(let i=0;i<pos.count;i++) {
-        const nx=abs(normal.getX(i)),ny=abs(normal.getY(i)),nz=abs(normal.getZ(i));
-        uv.setXY(i,(nx>max(ny,nz)?pos.getZ(i):pos.getX(i))/2.2,
-          (ny>max(nx,nz)?pos.getZ(i):pos.getY(i))/2.2);
+      const n=pos.count,xyz=new Float32Array(3*n),rgb=new Float32Array(3*n),normals=new Float32Array(3*n);
+      const smooth=new Float32Array(P.length);
+      for(let i=0;i<n;i++) for(let k=0;k<3;k++) {xyz[3*i+k]=P[3*ids[i]+k];rgb[3*i+k]=shades[3*ids[i]+k];}
+      for(let i=0;i<n;i+=3) {
+        const o=3*i,ax=xyz[o+3]-xyz[o],ay=xyz[o+4]-xyz[o+1],az=xyz[o+5]-xyz[o+2];
+        const bx=xyz[o+6]-xyz[o],by=xyz[o+7]-xyz[o+1],bz=xyz[o+8]-xyz[o+2];
+        const N=[ay*bz-az*by,az*bx-ax*bz,ax*by-ay*bx];
+        for(let q=0;q<3;q++) for(let k=0;k<3;k++) {normals[o+3*q+k]=N[k];smooth[3*ids[i+q]+k]+=N[k];}
+        // Project each triangle from its dominant axis so vertical fractures
+        // and the flat top both retain the grain at the same scale.
+        const nx=abs(N[0]),ny=abs(N[1]),nz=abs(N[2]);
+        for(let q=0;q<3;q++) uv.setXY(i+q,(nx>max(ny,nz)?xyz[o+3*q+2]:xyz[o+3*q])/2.2,(ny>max(nx,nz)?xyz[o+3*q+2]:xyz[o+3*q+1])/2.2);
       }
+      // Soft shading across weathered faces, with a trace of the hard facets.
+      const unit=(v,o)=>1/(Math.hypot(v[o],v[o+1],v[o+2])||1);
+      for(let i=0;i<n;i++) {
+        const o=3*i,j=3*ids[i],f=.38*unit(normals,o),q=.62*unit(smooth,j);
+        for(let k=0;k<3;k++) normals[o+k]=normals[o+k]*f+smooth[j+k]*q;
+        const e=unit(normals,o);
+        for(let k=0;k<3;k++) normals[o+k]*=e;
+      }
+      g.setAttribute('position',new THREE.BufferAttribute(xyz,3));
+      g.setAttribute('normal',new THREE.BufferAttribute(normals,3));
+      g.setAttribute('color',new THREE.BufferAttribute(rgb,3));
       pieces.push(g);
     }
     const tall=center===safa;
-    boulder(0,.52,0,3.32,1.69,3.05,23);
+    boulder(0,.52,0,3.32,1.69,3.05,23,32);
     for(let i=0;i<8;i++) {
       const a=i*2.4, r=1.25+random()*.87;
-      boulder(sin(a)*r,1.14+random()*(tall?1.09:.69),cos(a)*r,1.42,1.12+random()*.68,1.39,15);
+      boulder(sin(a)*r,1.14+random()*(tall?1.09:.69),cos(a)*r,1.42,1.12+random()*.68,1.39,15,18);
     }
     for(let i=0;i<25;i++) {
       const a=i*2.4, r=3+random()*.81;
-      boulder(sin(a)*r,.12+random()*.56,cos(a)*r,.71+random()*.39,.57+random()*.87,.91,8);
+      boulder(sin(a)*r,.12+random()*.56,cos(a)*r,.71+random()*.39,.57+random()*.87,.91,8,10);
     }
     for(let i=0;i<40;i++) {
       const a=random()*TAU,r=4+random()*.94;
-      boulder(r*sin(a),.04,r*cos(a),.18+random()*.34,.2+random()*.39,.42,4);
+      boulder(r*sin(a),.04,r*cos(a),.18+random()*.34,.2+random()*.39,.42,4,5);
     }
     const hill=new THREE.Mesh(mergeGeometries(pieces),finish);
     hill.name=tall?'Mount Safa • granite':'Mount Marwah • granite';
@@ -658,21 +783,78 @@ function granite() {
 function guard(m) {
   const k=new Kit('Mas’a • curved glass and stainless balusters',m);
   const r=5.97, angle=TAU/32;
-  k.add(m.glass,white,new THREE.CylinderGeometry(r,r,1.86,4,1,true,-angle/2,angle),0,1.09,0);
+  k.add(m.guardGlass,white,new THREE.CylinderGeometry(r,r,1.86,4,1,true,-angle/2,angle),0,1.09,0);
   for(const y of [.17,.65,2.06]) {
-    const g=new THREE.TorusGeometry(r,y===2.06?.055:.034,7,4,angle);
+    const g=new THREE.TorusGeometry(r,y===2.06?.055:.034,10,8,angle);
     g.rotateX(PI/2).rotateY(angle/2-PI/2);
-    k.add(m.metal,steel,g,0,y);
+    k.add(m.steel,steel,g,0,y);
   }
   for(let i=0;i<5;i++) {
     const a=angle*(i/5-.5),x=r*sin(a),z=r*cos(a);
     if(!i) {
-      k.drum(steel,.057,.057,0,2.06,x,z);
-      k.drum(steel,.116,.116,0,.086,x,z);
-      for(const y of [.71,1.92]) k.box(steel,.183,.08,.15,x,y,z,m.metal,a);
-    } else k.drum(steel,.019,.019,.17,.65,x,z,6);
+      k.drum(steel,.057,.057,0,2.06,x,z,16,m.steel);
+      k.drum(steel,.116,.116,0,.086,x,z,16,m.steel);
+      for(const y of [.71,1.92]) k.box(steel,.183,.08,.15,x,y,z,m.steel,a);
+    } else k.drum(steel,.019,.019,.17,.65,x,z,8,m.steel);
   }
   return k;
+}
+
+// Daylight under the Safa oculus: one soft open cone and one batch of drifting
+// dust. Both follow a preset dial, vanish at night and add no light objects.
+function sunShaft(root,base) {
+  const shared={amount:dials.shaft,time:dials.time,tint:{value:new THREE.Color(1,.80,.50)}};
+  // Keep the bloom weight stored in the target alpha.
+  const blend={transparent:true,depthWrite:false,blending:THREE.CustomBlending,blendSrc:THREE.SrcAlphaFactor,
+    blendDst:THREE.OneFactor,blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor};
+  const low=base+.05,high=18.9;
+  const cone=new THREE.CylinderGeometry(3.1,4.9,high-low,48,1,true).translate(0,(high+low)/2,0);
+  const shaft=new THREE.Mesh(cone,new THREE.ShaderMaterial({...blend,name:'Oculus sunbeam',side:THREE.DoubleSide,forceSinglePass:true,
+    uniforms:shared,
+    vertexShader:/* glsl */`varying vec3 vN,vEye;varying float vHigh;
+      void main() {
+        vHigh=uv.y;vN=normalize(normalMatrix*normal);
+        vec4 view=modelViewMatrix*vec4(position,1.);vEye=-view.xyz;
+        gl_Position=projectionMatrix*view;
+      }`,
+    fragmentShader:/* glsl */`uniform float amount;uniform vec3 tint;varying vec3 vN,vEye;varying float vHigh;
+      void main() {
+        float body=pow(abs(dot(normalize(vN),normalize(vEye))),2.2);
+        float a=.34*amount*body*(.10+.90*vHigh*vHigh)*smoothstep(0.,.10,vHigh)*smoothstep(1.,.96,vHigh);
+        gl_FragColor=vec4(tint,a);
+      }`}));
+  shaft.name='Mount Safa • oculus sunbeam';
+  const n=420,where=new Float32Array(3*n),seed=new Float32Array(3*n);
+  let s=7717;
+  const random=()=>((s=Math.imul(s,1664525)+1013904223>>>0)/4294967296);
+  for(let i=0;i<n;i++) {
+    const h=random(),a=TAU*random(),r=(4.7-1.7*h)*Math.sqrt(random());
+    where.set([r*cos(a),low+.6+h*(high-low-1.2),r*sin(a)],3*i);
+    seed.set([random(),random(),random()],3*i);
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.BufferAttribute(where,3));
+  g.setAttribute('seed',new THREE.BufferAttribute(seed,3));
+  const motes=new THREE.Points(g,new THREE.ShaderMaterial({...blend,name:'Golden dust',uniforms:shared,
+    vertexShader:/* glsl */`attribute vec3 seed;uniform float time;varying float vGlint;
+      void main() {
+        float t=time*(.10+.12*seed.y)+seed.x*6.283;
+        vec3 p=position+vec3(.42*sin(t),.35*sin(t*.63+seed.z*6.),.42*cos(t*.81));
+        vec4 view=modelViewMatrix*vec4(p,1.);
+        vGlint=.45+.55*sin(t*2.3+seed.z*9.);
+        gl_Position=projectionMatrix*view;
+        gl_PointSize=clamp((26.+30.*seed.z)/max(.5,-view.z),2.2,8.);
+      }`,
+    fragmentShader:/* glsl */`uniform float amount;uniform vec3 tint;varying float vGlint;
+      void main() {
+        float r=length(gl_PointCoord-.5)*2.;
+        gl_FragColor=vec4(tint*1.5,amount*1.1*vGlint*max(0.,1.-r));
+      }`}));
+  motes.name='Mount Safa • golden dust';
+  for(const o of [shaft,motes]) {
+    o.position.x=safa;o.frustumCulled=false;o.renderOrder=4;o.userData.sunlit=true;
+    root.add(o);
+  }
 }
 
 // The drum is open through the mezzanine. Its inner faces use reversed
@@ -800,6 +982,9 @@ function staircases(m,base,root,solid,register) {
   const nosing=new Kit('Mas’a • tread inlays',m);
   const trim=Object.assign(m.block.clone(),inlayOffset);
   nosing.plane(trim,.047,4,-.213,.018,0,-PI/2,0,dark);
+  const glints=new Kit('Mas’a • recessed step lights',m);
+  glints.box(0xffd79a,.012,.042,.19,-.006,0,0,m.light);
+  glints.box(brass,.008,.064,.225,-.003,0,0,m.metal);
   for(const x of [-84,96]) {
     const z=-16.5, top=x+27;
     const p=[],uv=[],idx=[];
@@ -812,6 +997,7 @@ function staircases(m,base,root,solid,register) {
       idx.push(j,j+1,j+2,j,j+2,j+3);
       steps.place(a+.25,h,z,0,1,h-base,1);
       nosing.place(a+.25,h,z);
+      if(i%3===1) for(const s of sides) glints.place(a,h-rise*.52,z+s*1.62);
       for(const s of sides) {
         const edge=z+s*1.96;
         solid.box(a+.25,edge,.5,.1,base-.1,h+1.03);
@@ -831,10 +1017,42 @@ function staircases(m,base,root,solid,register) {
       solid.box(a,b,w,d,upper-.01,upper+1.17);
     }
   }
-  steps.emit(root);nosing.emit(root);rail.place(0,0,0);rail.emit(root);
+  steps.emit(root);nosing.emit(root);glints.emit(root);rail.place(0,0,0);rail.emit(root);
+}
+
+// Low divider between the outbound and return lanes, 6 m long with 3 m gaps.
+function laneDivider(m) {
+  const k=new Kit('Mas’a • brushed lane dividers',m);
+  k.box(steel,6,.055,.055,0,.40,0,m.metal);
+  k.box(brass,6,.018,.075,0,.437,0,m.metal);
+  k.box(steel,6,.030,.030,0,.20,0,m.metal);
+  for(const x of [-2.94,-1,1,2.94]) {
+    k.drum(steel,.024,.024,.02,.42,x,0,10);
+    k.drum(brass,.075,.062,0,.028,x,0,16);
+  }
+  for(const s of sides) k.add(m.metal,brass,new THREE.SphereGeometry(.040,12,8),s*3,.405,0);
+  return k;
+}
+// Two-line handrail in front of each window bay, and a supply grille.
+function bayRail(m) {
+  const k=new Kit('Mas’a • window bay handrails',m);
+  k.add(m.metal,steel,new THREE.CylinderGeometry(.027,.027,7.2,10).rotateZ(PI/2),0,.92,0);
+  k.add(m.metal,brass,new THREE.CylinderGeometry(.018,.018,7.2,8).rotateZ(PI/2),0,.52,0);
+  for(const x of [-3.5,-1.2,1.2,3.5]) {
+    k.drum(steel,.021,.021,.02,.92,x,0,8);
+    k.drum(steel,.062,.052,0,.026,x,0,14);
+  }
+  return k;
+}
+function bayVent(m) {
+  const k=new Kit('Mas’a • linear floor vents',m);
+  k.plane(m.vent,5.4,.20,0,.018,0,-PI/2);
+  for(const s of sides) k.plane(m.ventTrim,5.46,.022,0,.019,s*.108,-PI/2,0,brass);
+  return k;
 }
 
 function corridor(m,base,root,solid) {
+  const divider=laneDivider(m),rails=bayRail(m),vents=bayVent(m);
   const lights=windows(m),post=pier(m),coffers=bayCeiling(m),pendants=fixtures(m),time=clock(m),ribs=emerald(m);
   const lintel=new Kit('Mas’a • open portal soffits',m);
   lintel.box(stone,9,1.57,.82,0,7.19,0);
@@ -863,9 +1081,22 @@ function corridor(m,base,root,solid) {
       if(i%4===1 || i%4===-3) time.place(x-2.25,y,8.14,0,1,scale);
       if(i>=4 && i<=11) ribs.place(x,y,0,0,1,scale);
       if(!high && abs(i)<=1) lintel.place(x,y,11,0,1,scale);
-      else windowAt(x,11,PI);
+      else {
+        windowAt(x,11,PI);
+        rails.place(x,y,10.46);
+        solid.box(x,10.46,7.2,.10,y-.05,y+.95);
+      }
+      vents.place(x,y,9.74);vents.place(x,y,-9.74);
+      if(i>=-9 && i<=24) {
+        divider.place(x,y,0);
+        solid.box(x,0,6.05,.12,y-.05,y+.45);
+      }
       const landing=x===-54 || x===126;
-      if(high && !landing) windowAt(x,-11,0);
+      if(high && !landing) {
+        windowAt(x,-11,0);
+        rails.place(x,y,-10.46);
+        solid.box(x,-10.46,7.2,.10,y-.05,y+.95);
+      }
       else lintel.place(x,y,-11,0,1,scale);
       if(!high && x>=81) windowAt(x,-22,0);
     }
@@ -891,7 +1122,11 @@ function corridor(m,base,root,solid) {
       }
     }
   }
+  const rotundas=new Kit('Mas’a • rotunda light pools',m);
+  rotundas.plane(m.floorBounce,20,20,0,base+.030,0,-PI/2);
+  rotundas.plane(m.ceilingBounce,17,17,0,upper-.50,0,PI/2);
   for(const u of [safa,marwah]) {
+    rotundas.place(u,0,0);
     mount(root,u,base);drum.place(u,0,0);lamp.place(u,.84,0,0,1,.958,1);
     for(let j=0;j<32;j++) glass.place(u,base,0,TAU*j/32);
     solid.round(u,0,6.035,base-.1,base+2.12);
@@ -921,8 +1156,49 @@ function corridor(m,base,root,solid) {
   }
   edge.place(0,0,0);
   // Keep a single immutable set of poses across both floors and all views.
-  for(const kit of [lights,pendants,time,panels,glass,edge,lintel,post,coffers,ribs,drum,lamp,column])
+  for(const kit of [lights,pendants,time,panels,glass,edge,rotundas,lintel,post,coffers,ribs,drum,lamp,column,divider,rails,vents])
     kit.emit(root);
+}
+
+// One 512-line mirror follows the visitor between the two gallery levels. It
+// draws only the Mas'a layer, only while the camera is inside, and reuses the
+// image while nothing in view has changed.
+function galleryMirror(root,floors,material,levels) {
+  const mirror=new Reflector(new THREE.PlaneGeometry(1,1),{textureWidth:910,textureHeight:512,multisample:0,clipBias:.0001});
+  mirror.name='Mas’a • mirror plane';
+  mirror.rotation.x=-PI/2;
+  const {mirrorMap,mirrorMatrix,mirrorLevel}=material.uniforms;
+  const projection=mirror.material.uniforms.textureMatrix.value;
+  mirrorMap.value=mirror.getRenderTarget().texture;
+  const local=new V(), inverse=new THREE.Matrix4(), pose=new THREE.Matrix4(), lens=new THREE.Matrix4();
+  let stamp=-1;
+  function update(renderer,scene,camera,version) {
+    local.setFromMatrixPosition(camera.matrixWorld);
+    root.worldToLocal(local);
+    const within=local.x>-146 && local.x<281 && abs(local.z)<24 && local.y>levels[0]+.2 && local.y<20;
+    if(!within) { mirrorLevel.value=-100; stamp=-1; return; }
+    const level=local.y>levels[1]+.2?levels[1]:levels[0];
+    if(stamp===version && mirrorLevel.value===level && pose.equals(camera.matrixWorld) &&
+      lens.equals(camera.projectionMatrix)) return;
+    mirrorLevel.value=level;
+    mirror.position.y=level;
+    mirror.updateMatrixWorld();
+    mirror.getReflectionCamera(camera).layers.set(5);
+    for(let i=0;i<floors.length;i++) floors[i].visible=false;
+    mirror.onBeforeRender(renderer,scene,camera);
+    for(let i=0;i<floors.length;i++) floors[i].visible=true;
+    // The helper maps its own local space. The floors supply world space.
+    mirrorMatrix.value.copy(projection).multiply(inverse.copy(mirror.matrixWorld).invert());
+    pose.copy(camera.matrixWorld);
+    lens.copy(camera.projectionMatrix);
+    stamp=version;
+  }
+  function resize(width,height) {
+    const factor=Math.min(.5,512/height);
+    mirror.getRenderTarget().setSize(Math.ceil(width*factor),Math.ceil(height*factor));
+    stamp=-1;
+  }
+  return {update,resize};
 }
 
 export function buildMasa(scene,world,riwaq,exterior) {
@@ -957,8 +1233,10 @@ export function buildMasa(scene,world,riwaq,exterior) {
   groundStone(root,new Set(['Mas’a • round rotunda columns','Mas’a • veined piers and wall lamps',
     'Mas’a • open portal soffits','Mas’a • west aisle and returns','Mas’a • recessed triple lights']),
     [base,upper],[9.47,upper-.46,15.83,20.14]);
+  sunShaft(root,base);
+  const mirror=galleryMirror(root,walkableFloors.filter(mesh=>mesh.material===marble),marble,[base,upper]);
   // Omit the gallery from the courtyard mirror only.
-  root.traverse(o=>o.layers.set(5));
+  root.traverse(o=>o.layers.set(o.userData.sunlit?3:5));
   const stops={
     safa:[-104.7,base,1,-121,8.6,0],
     masa:[-85,base,3,-40,8,0],
@@ -973,5 +1251,5 @@ export function buildMasa(scene,world,riwaq,exterior) {
     camera.lookAt(root.localToWorld(new V(a,b,c)));
     return y;
   }
-  return {root,walkableFloors,constrain:solid.constrain,visit,stops:Object.keys(stops)};
+  return {root,walkableFloors,mirror,constrain:solid.constrain,visit,stops:Object.keys(stops)};
 }

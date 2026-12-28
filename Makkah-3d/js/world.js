@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { surface } from './textures.js';
+import { surface, unmixed } from './textures.js';
+import { finishInstances } from './instances.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 
 // Image coordinates refer to the supplied 1024 × 576 plan. +X right, +Z down,
@@ -88,7 +89,8 @@ function makeTerrain() {
 
 // UVs are measured in metres. A derivative-filtered secondary grid keeps the
 // dark inlays sharp at eye level without producing moiré from the plan camera.
-const stonePattern = /* glsl */`
+export const stonePattern = /* glsl */`
+${unmixed}
   float tileHash(vec2 p) {
     vec3 h = fract(vec3(p.xyx) * vec3(.1031,.1030,.0973));
     h += dot(h, h.yzx + 33.33);
@@ -113,54 +115,78 @@ function stone(paving, reflection) {
     if (reflection) {
       shader.uniforms.uMirror = reflection.tDiffuse;
       shader.uniforms.uProjection = reflection.textureMatrix;
-      shader.vertexShader = 'uniform mat4 uProjection; varying vec4 vMirror;\n' +
+      shader.vertexShader = 'uniform mat4 uProjection; varying vec4 vMirror; varying vec2 vSite;\n' +
         shader.vertexShader.replace('#include <begin_vertex>', `
           #include <begin_vertex>
           vMirror = uProjection * vec4(position, 1.);
+          vSite = (modelMatrix * vec4(position, 1.)).xz;
         `);
-      declarations = 'uniform sampler2D uMirror; varying vec4 vMirror;\n';
+      declarations = 'uniform sampler2D uMirror; varying vec4 vMirror; varying vec2 vSite;\n';
     }
     shader.fragmentShader = declarations + stonePattern + shader.fragmentShader
       .replace('#include <map_fragment>', `
         vec2 metres = vMapUv * 8. + vec2(1.6, .23);
         vec2 cell = floor(metres / vec2(.8, .95));
-        float variation = tileHash(cell);
+        float variation = tileHash(cell), warmth = tileHash(cell + 113.) - .5;
         vec2 shift = vec2(variation, tileHash(cell.yx + 41.));
-        vec2 tileUv = vMapUv + shift;
-        vec2 du = dFdx(vMapUv), dv = dFdy(vMapUv);
-        vec3 plate = textureGrad(map, tileUv, du, dv).rgb;
+        vec2 tileUv = vMapUv + shift * unmixed(variation);
+        vec3 plate = texture2D(map, tileUv).rgb;
         float grout = joint(metres, vec2(.8, .95), .005);
         float inlay = joint(metres, vec2(3.2, 1.9), .016);
         float seam = max(.79 * grout, .92 * inlay);
-        diffuseColor.rgb *= plate * (.92 + .10 * variation) * (1. - seam);
+        // Each slab was cut from its own block: up to 5% in tone and 3% in warmth.
+        diffuseColor.rgb *= plate * (.92 + .10 * variation) * (1. + warmth * vec3(.055, .004, -.065)) * (1. - seam);
       `)
       .replace('#include <roughnessmap_fragment>', `
-        float faceRoughness = textureGrad(roughnessMap, tileUv, du, dv).g;
-        float roughnessFactor = mix(faceRoughness + .011 * (variation-.5), .68, grout);
-        roughnessFactor = mix(roughnessFactor, .30, inlay);
+        float faceRoughness = texture2D(roughnessMap, tileUv).g;
+        float roughnessFactor = mix(faceRoughness + .030 * (variation-.5), .80, grout);
+        // Grout and expansion joints are both dry and matte.
+        roughnessFactor = mix(roughnessFactor, .74, inlay);
+        ${reflection ? `
+        // Tawaf polishes the inner circuit in soft concentric lanes. The
+        // corners outside the main flow keep a slightly drier finish.
+        float orbit = length(vSite);
+        float lane = .5 + .5 * cos(orbit * 2.7 + .7 * sin(3. * atan(vSite.y, vSite.x + 1e-4)));
+        float circuit = smoothstep(7.5, 10.5, orbit) * (1. - smoothstep(23., 35., orbit));
+        roughnessFactor += (1. - grout) * (.075 * smoothstep(38., 60., orbit) - circuit * (.040 + .045 * lane));
+        roughnessFactor = clamp(roughnessFactor, .06, 1.);` : ''}
       `)
       .replace('#include <normal_fragment_maps>', `
-        vec3 polishN = textureGrad(normalMap, tileUv, du, dv).xyz * 2. - 1.;
+        vec3 polishN = texture2D(normalMap, tileUv).xyz * 2. - 1.;
         vec2 offset = mod(metres + vec2(.4,.475),vec2(.8,.95)) - vec2(.4,.475);
         // Normals point inward at either lip of a recessed joint. Fade when
         // the pixel spans the bevel, before the sign change can shimmer.
         vec2 lip = smoothstep(.002,.006,abs(offset))*(1.-smoothstep(.006,.014,abs(offset)));
-        polishN.xy -= .13 * sign(offset) * lip * (1.-smoothstep(.005,.026,fwidth(metres))) * (1.-inlay);
+        polishN.xy -= .21 * sign(offset) * lip * (1.-smoothstep(.005,.026,fwidth(metres))) * (1.-inlay);
         normal = normalize(tbn * polishN);
       `);
     if (reflection) {
       shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
         vec2 uvR = vMirror.xy / vMirror.w;
-        float grazing = 1. - clamp(dot(normal, geometryViewDir), 0., 1.);
-        float polish = (.043 + .55 * pow(grazing, 3.4)) * (1. - seam) * (1.15 - roughnessFactor);
-        uvR.y += .003 * (variation - .5) + .007 * (plate.g - .8);
-        float blur = .0008 + roughnessFactor * (.012 + .029*grazing);
+        // Fresnel rises towards the horizon. Rough grout and dry corners
+        // lose the image, while the worn circuit keeps it crisp.
+        float facing = clamp(dot(normalize(vNormal), geometryViewDir), 0., 1.);
+        float grazing = 1. - facing;
+        // Honed stone: the polish, the calcite veins and the joints all gate
+        // the image, so it breaks at every slab edge.
+        float gloss = 1. - smoothstep(.06, .46, roughnessFactor);
+        float calcite = smoothstep(.52, .90, plate.g);
+        float polish = (.030 + .93 * pow(grazing, 4.4)) * mix(.66, 1., calcite) * (.34 + .66 * gloss * gloss);
+        polish *= (1. - .97 * seam) * (1. + .18 * circuit * lane);
+        // Each slab sits a hair out of level and has its own lap marks.
+        uvR += vec2(.0016, .0030) * (vec2(variation, tileHash(cell.yx + 7.)) - .5) + .005 * (plate.g - .8);
+        float blur = .0010 + roughnessFactor * (.010 + .034 * facing * facing);
         vec3 mirrored = texture2D(uMirror, uvR).rgb * .28;
         for (int i = 1; i <= 3; i++) {
           vec2 delta = vec2(.23, 1.) * float(i) * blur;
           mirrored += .12 * (texture2D(uMirror, uvR + delta).rgb
                            + texture2D(uMirror, uvR - delta).rgb);
         }
+        // Light returned by the stone itself, warm and cool in broad rings.
+        vec3 ringTint = mix(vec3(1.045, 1.005, .945), vec3(.945, .99, 1.055), .5 + .5 * cos(orbit * .24));
+        float mirrorLight = dot(mirrored, vec3(.2126, .7152, .0722));
+        mirrored = mix(mirrored, mirrorLight * vec3(.97, .98, 1.), .16) * ringTint;
+        outgoingLight *= mix(vec3(1.), ringTint, .55);
         outgoingLight = mix(outgoingLight, mirrored, polish);
         #include <opaque_fragment>
       `);
@@ -196,6 +222,36 @@ function builder() {
   return { strip, build };
 }
 
+// Warm lenses set flush into every third riser of the three short flights.
+function stepLights(steps) {
+  const poses = [];
+  steps.forEach(({path, height}, i) => {
+    if (i % 3 !== 1) return;
+    let carry = 0;
+    path.forEach((a, k) => {
+      const b = path[(k + 1) % path.length], length = a.distanceTo(b);
+      const yaw = Math.atan2(-(b.y - a.y), b.x - a.x);
+      for (let t = 3.4 - carry; t < length; t += 6.8) {
+        const p = a.clone().lerp(b, t / length);
+        // Local +Z faces the court, down the flight.
+        const inwards = Math.sin(yaw) * p.x + Math.cos(yaw) * p.y < 0 ? yaw : yaw + Math.PI;
+        poses.push(new THREE.Matrix4().makeRotationY(inwards).setPosition(p.x, height - .082, p.y));
+      }
+      carry = (carry + length) % 6.8;
+    });
+  });
+  return [
+    [new THREE.BoxGeometry(.24, .062, .012), new THREE.MeshStandardMaterial({color: 0xb98a45, roughness: .35, metalness: .8})],
+    [new THREE.BoxGeometry(.20, .036, .020), new THREE.MeshBasicMaterial({color: 0xffd79a, toneMapped: false})]
+  ].map(([geometry, material]) => {
+    const mesh = new THREE.InstancedMesh(geometry, material, poses.length);
+    mesh.name = 'Terrace • recessed step lights';
+    poses.forEach((pose, i) => mesh.setMatrixAt(i, pose));
+    finishInstances(mesh, true);
+    return mesh;
+  });
+}
+
 export function buildWorld(scene, renderer) {
   const terrain = makeTerrain();
   const map = surface('paving');
@@ -210,7 +266,7 @@ export function buildWorld(scene, renderer) {
   disc.strip(field, inner, 0);
   const geometry = disc.build().rotateX(Math.PI / 2);
   const floor = new Reflector(geometry, {
-    textureWidth: 768, textureHeight: 512, multisample: 0, clipBias: .0001
+    textureWidth: 910, textureHeight: 512, multisample: 0, clipBias: .0001
   });
   floor.name = 'Polished Mataf';
   floor.rotation.x = -Math.PI / 2;
@@ -257,13 +313,15 @@ export function buildWorld(scene, renderer) {
     group.add(mesh);
     if (surface !== risers) walkableFloors.push(mesh);
   }
+  group.add(...stepLights(terrain.steps));
   return {
     walkableFloors,
     heightAt: terrain.heightAt,
     constrain: terrain.constrain,
     bounds: new THREE.Box2().setFromPoints(outer),
     resize(width, height) {
-      const factor = Math.min(.65, 1024 / Math.max(width, height));
+      // Half resolution, at most 512 lines high.
+      const factor = Math.min(.5, 512 / height);
       floor.getRenderTarget().setSize(Math.ceil(width * factor), Math.ceil(height * factor));
     }
   };

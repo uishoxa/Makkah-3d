@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import { groundStone } from './atmosphere.js';
-import { configure, surface, metal } from './textures.js';
+import { configure, surface, metal, relief, walkedAvenue } from './textures.js';
 import { finishInstances } from './instances.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { uplight, UPLIGHTS } from './fittings.js';
+import { NAVE } from './nave.js';
 import { buildExpansionHalls } from './halls.js';
+import { buildGateDetails } from './gates.js';
 import { PLAN } from './world.js';
 
 const { PI, sin, cos, abs, hypot } = Math;
@@ -173,6 +176,33 @@ function medallion() {
   });
 }
 
+// A dim room behind the upper screens: warm at the sill, dark at the head and
+// jambs, so the lattice reads against depth instead of a black sheet.
+function screenedRoom() {
+  return texture(256,(ctx,n)=>{
+    ctx.fillStyle='#8d8071';ctx.fillRect(0,0,n,n);
+    const fall=ctx.createLinearGradient(0,0,0,n);
+    fall.addColorStop(0,'rgba(16,13,11,.93)');fall.addColorStop(.45,'rgba(20,16,13,.62)');fall.addColorStop(1,'rgba(24,18,13,.10)');
+    ctx.fillStyle=fall;ctx.fillRect(0,0,n,n);
+    const jamb=ctx.createLinearGradient(0,0,n,0);
+    jamb.addColorStop(0,'rgba(12,8,5,.85)');jamb.addColorStop(.24,'rgba(12,8,5,0)');
+    jamb.addColorStop(.88,'rgba(12,8,5,0)');jamb.addColorStop(1,'rgba(12,8,5,.45)');
+    ctx.fillStyle=jamb;ctx.fillRect(0,0,n,n);
+  });
+}
+
+// Darkest at v = 1. Used for the dirt and shade held in the tower creases.
+function creaseMap() {
+  const map=texture(64,(ctx,n)=>{
+    ctx.clearRect(0,0,n,n);
+    const fall=ctx.createLinearGradient(0,0,0,n);
+    for(const [t,a] of [[0,.66],[.25,.36],[.6,.11],[1,0]]) fall.addColorStop(t,`rgba(22,18,15,${a})`);
+    ctx.fillStyle=fall;ctx.fillRect(0,0,n,n);
+  });
+  map.wrapT=THREE.ClampToEdgeWrapping;
+  return map;
+}
+
 function materials(scene,riwaq) {
   const marble=surface('marble'), limestone=surface('limestone');
   let envMap;
@@ -206,11 +236,15 @@ function materials(scene,riwaq) {
     ablaq:standard(0x878580,limestone),
     grey:standard(0x96b3d0,{...surface('granite'),envMap,envMapIntensity:.25}),
     black:standard(0x454448,{...surface('granite'),envMap,envMapIntensity:.23}),
-    carved:standard(0xfffcf1,{map:carving,bumpMap:carving,bumpScale:.32}),
-    jade:standard(0xf5ffff,{map:jade,bumpMap:jade,bumpScale:.13,envMap,envMapIntensity:.33,roughness:.21}),
+    carved:standard(0xfffcf1,{map:carving,...relief(carving,2.2)}),
+    jade:standard(0xf5ffff,{map:jade,...relief(jade,.9),envMap,envMapIntensity:.33,roughness:.21}),
     gold:standard(0xffc352,metal(.24,.96,1.24)),
     screen:standard(0xe7bd80,{map:arabesque('screen'),metalness:.58,envMap,alphaTest:.5,side:THREE.DoubleSide}),
     roundel:standard(0xffffff,{map:medallion(),alphaTest:.5,roughness:.31}),
+    room:standard(0xffffff,{map:screenedRoom(),roughness:.92,emissive:0x100b06}),
+    bronzeScreen:standard(0xb89a76,{map:arabesque('screen'),...metal(.46,.62,.8),alphaTest:.32,side:THREE.DoubleSide}),
+    crease:new THREE.MeshBasicMaterial({name:'Tower crease shade',map:creaseMap(),transparent:true,depthWrite:false,
+      polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),
     glass:standard(0x101b23,{envMap,envMapIntensity:.22,roughness:.2}),
     eave:standard(0x155545,{roughness:.27,envMap,envMapIntensity:.42}),
     glow:new THREE.MeshBasicMaterial({color:0xffe3a6,toneMapped:false}),
@@ -342,6 +376,19 @@ function lancet(mat,x,bottom,spring,r,rise,z,part,period=0,yaw=0) {
   part.add(mat,geo,x,0,z,yaw);
 }
 
+// A lit recess, a bronze lattice standing in front of it and a moulded stone
+// reveal that closes the gap between the two along the jambs and the head.
+function screenedLancet(part,m,x,bottom,spring,r,rise,z,depth=.15) {
+  lancet(m.room,x,bottom,spring,r,rise,z,part);
+  lancet(m.bronzeScreen,x,bottom,spring,r,rise,z+depth*.72,part,4.4);
+  const w=.09,point=(t,o)=>{const p=archPoint(t,r+o,spring,rise+o);return [p[0]+x,p[1]];};
+  for(let i=0;i<10;i++) {
+    const a=i/5-1,b=(i+1)/5-1;
+    part.add(m.trim,stoneBlock([point(a,0),point(b,0),point(b,w),point(a,w)],z-.03,z+depth));
+  }
+  for(const s of [-1,1]) part.box(m.trim,w,spring-bottom,depth+.03,x+s*(r+w/2),(spring+bottom)/2,z+depth/2-.015);
+}
+
 function upperWindows(part,m,y,z) {
   part.box(m.shade,7.32,6.76,.36,0,y+3.38,z);
   part.box(m.stone,6.88,6.28,.37,0,y+3.38,z+.08);
@@ -349,8 +396,8 @@ function upperWindows(part,m,y,z) {
     const r=i===0 ? 1.02 : .54;
     const spring=y+(i===0?4.42:3.68);
     const x=i*2.12;
-    lancet(m.black,x,y+.5,spring,r+.17,1.43,z+.29,part,4);
-    lancet(m.glass,x,y+.51,spring-.04,r,1.29,z+.31,part);
+    lancet(m.trim,x,y+.5,spring,r+.17,1.43,z+.29,part,4);
+    screenedLancet(part,m,x,y+.51,spring-.04,r,1.29,z+.31,.20);
     for(const side of [-1,1]) {
       part.box(m.trim,.11,spring-y-.28,.29,x+side*(r+.12),(spring+y+.28)/2,z+.34);
       part.box(m.trim,.25,.23,.35,x+side*(r+.12),spring,z+.35);
@@ -482,7 +529,7 @@ function facadeBay(m) {
   for(const y of [1.21,11.68,12.57,19.04,20.12]) bay.box(m.trim,10,.22,3.33,0,y,0);
   for(const x of [-1.75,0,1.75]) {
     lancet(m.trim,x,13.42,16.69,.826,1.33,1.19,bay);
-    lancet(m.glass,x,13.6,16.59,.661,1.17,1.25,bay);
+    screenedLancet(bay,m,x,13.6,16.59,.661,1.17,1.21,.16);
   }
   bay.box(m.stone,6.6,.28,.64,0,13.34,1.29);
   bay.box(m.carved,10,.71,.44,0,19.58,1.23,0,3);
@@ -514,6 +561,24 @@ function towerBase(m) {
   base.box(m.stone,12.26,.72,14.49,0,35.81,0);
   base.drum(m.grey,5.63,5.51,36.1,39.74);
   base.drum(m.trim,5.65,5.65,39.59,39.97);
+  // A stepped collar where the shaft drum leaves the square plinth.
+  base.drum(m.trim,6.02,5.90,37.30,37.58);
+  base.drum(m.carved,5.82,5.82,37.58,38.20);
+  base.drum(m.gold,5.90,5.90,38.20,38.28);
+  base.drum(m.trim,5.86,6.12,38.28,38.56);
+  base.drum(m.trim,6.12,5.72,38.56,38.78);
+  // Shade held under the cornices and above the parapet of the wings.
+  const crease=(h,span,up)=>{
+    for(const s of [-1,1]) {
+      base.add(m.crease,new THREE.PlaneGeometry(11.43,span).rotateZ(up?PI:0),0,h,s*6.835,s<0?PI:0);
+      base.add(m.crease,new THREE.PlaneGeometry(13.62,span).rotateZ(up?PI:0),s*5.74,h,0,s*PI/2);
+    }
+  };
+  crease(34.76-.45,.9,false);crease(30.37-.35,.7,false);
+  crease(20.53+.55,1.1,true);crease(19.64-.45,.9,false);
+  const pool=new THREE.RingGeometry(5.45,6.9,8,1,PI/8).rotateX(-PI/2),uv=pool.attributes.uv,at=pool.attributes.position;
+  for(let i=0;i<uv.count;i++) uv.setXY(i,i/9,hypot(at.getX(i),at.getZ(i))<6?1:0);
+  base.add(m.crease,pool,0,36.19,0);
   return base;
 }
 
@@ -696,9 +761,9 @@ function boundary(points) {
 
 // Triangulate the actual concave outlines with an explicit courtyard hole.
 // Top, soffit and edge vertices stay separate for hard limestone arrises.
-function slab(outline,hole,y,depth,period=1) {
-  const rings=hole?[outline,hole]:[outline];
-  const triangles=THREE.ShapeUtils.triangulateShape(outline.slice(),hole?[hole.slice()]:[]);
+function slab(outline,hole,y,depth,period=1,opening) {
+  const holes=[hole,opening].filter(Boolean),rings=[outline,...holes];
+  const triangles=THREE.ShapeUtils.triangulateShape(outline.slice(),holes.map(ring=>ring.slice()));
   const points=rings.flat(),n=points.length;
   const positions=[],uv=[],indices=[];
   function vertex(p,h) {
@@ -1289,11 +1354,16 @@ export function buildMinarets(scene,world,riwaq,sunDirection) {
   const bounds=new THREE.Box2().setFromPoints(piazza.points);
   const colliders=spatialIndex(piazza,elevation);
   const paving=world.walkableFloors.find(mesh=>mesh.name==='Marble landings').material;
-  const floor=new THREE.Mesh(slab(piazza.points,edge,elevation,5.9),paving);
+  // Same slabs throughout. Only the finish along the King Abdullah nave varies.
+  const floor=new THREE.Mesh(slab(piazza.points,edge,elevation,5.9),
+    walkedAvenue(paving,{along:north,across:east,reach:[NAVE.from,NAVE.to],half:11.1}));
   floor.name='Veined marble outer piazza';
   root.add(floor);
-  const roof=new THREE.Mesh(slab(plan.outline,inner,deckY,.46,6),m.roof);
+  // The nave vault rises through this opening into the hollow storey above.
+  const naveHole=trace([[NAVE.from,-NAVE.half],[NAVE.to,-NAVE.half],[NAVE.to,NAVE.half],[NAVE.from,NAVE.half]]);
+  const roof=new THREE.Mesh(slab(plan.outline,inner,deckY,.46,6,naveHole),m.roof);
   roof.name='Outer passage roof';
+  roof.userData.covered=naveHole.map(p=>[p.x,p.y]);
   root.add(roof);
   const roofFloors=[roof];
   const wall=facadeBay(m);
@@ -1306,10 +1376,13 @@ export function buildMinarets(scene,world,riwaq,sunDirection) {
   architecture.position.y=elevation;
   root.add(architecture);
   const halls=buildExpansionHalls({Assembly,archPoint,stoneBlock,archivolt,lancet,
-    plan,sitePoint,siteYaw,trace,boundary,frame,riwaq,architecture,colliders,deckY,base:m,edge});
+    plan,sitePoint,siteYaw,trace,boundary,frame,riwaq,architecture,colliders,deckY,base:m,edge,naveHole});
   const portal=portalBay(m),lamp=gateLamp(m),crest=crenellation(m);
   const base=towerBase(m),tier=balcony(m),body=shaft(m),finial=crown(m);
-  const assemblies=[portal,lamp,wall,crest,base,tier,body,finial];
+  const uplights=new Assembly('Gates and minarets • '+UPLIGHTS);
+  uplight(uplights);
+  const assemblies=[uplights,portal,lamp,wall,crest,base,tier,body,finial,
+    ...buildGateDetails({Assembly,plan,m,architecture,colliders})];
   for(const gate of plan.gates) {
     for (const x of [-gateBay,0,gateBay]) {
       const center=gate.at(x,0);
@@ -1322,6 +1395,15 @@ export function buildMinarets(scene,world,riwaq,sunDirection) {
       colliders.add(gate.at(x*gateBay,-5.15),gate.yaw,3.22,13,-3,5.4);
     }
   }
+  // Larger fittings graze the plinths. Smaller pairs mark the gate columns.
+  for(const gate of plan.gates) {
+    for(const x of [-15.31,-6.29,-4.51,4.51,6.29,15.31]) uplights.place(gate.at(x,1.62),gate.yaw);
+    for(const side of [-1,1]) {
+      const at=(x,z)=>gate.at(side*towerX+x,z-6);
+      for(const x of [-4.2,-1.4,1.4,4.2]) uplights.place(at(x,7.68),gate.yaw,1.6,1.6,1.6);
+      // The hall linings and their sconces now cover the inner returns.
+    }
+  }
   for(const [a,b] of plan.runs) {
     const delta=b.clone().sub(a);
     const yaw=Math.atan2(delta.y,-delta.x);
@@ -1332,6 +1414,7 @@ export function buildMinarets(scene,world,riwaq,sunDirection) {
       wall.place(center,yaw,width/10);
       halls.wall(center,yaw,width);
       const local=frame(center,yaw);
+      uplights.place(local.at(0,2.15),yaw);
       for(let j=0;j<11;j++) {
         crest.place(local.at((j-5)*width/11,1.1),yaw,width/10,1,1,20.2);
       }
@@ -1363,7 +1446,9 @@ export function buildMinarets(scene,world,riwaq,sunDirection) {
   passageStructure(plan,inner,m,colliders,assemblies,halls);
   const hallCarpet=halls.finish();
   groundStone(architecture,new Set(['Zone 1 • marble columns and luminous capitals',
-    'Zone 1 • carved pointed arches','Zone 1 • verde marble niches','Zone 1 • inner entrance arches',
+    'Zone 1 • monumental nave piers and luminous capitals','Zone 1 • nave focal arches',
+    'Zone 1 • carved pointed arches','Zone 1 • projecting corner piers','Zone 1 • mashrabiya wall bays','Zone 1 • bronze doorway bays',
+    'Zone 1 • Mataf-side gallery wall','Zone 1 • inner entrance arches',
     'Zone 1 • portal linings']),[elevation],[elevation+7.44,elevation+15.84]);
   for(const assembly of assemblies) assembly.emit(architecture);
   groundStone(architecture,new Set(['Marble passage supports','Grey marble perimeter bays',

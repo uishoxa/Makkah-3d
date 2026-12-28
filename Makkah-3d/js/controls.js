@@ -188,8 +188,10 @@ export function createControls(camera, canvas, world, kaaba, riwaq, exterior, ma
     mataf: [local(10.5, EYE_HEIGHT, -24), local(2.38, 5.9, -5.09)],
     hijr: [local(-18, EYE_HEIGHT, -24), local(-7, 4.4, -11.1)],
     riwaq: [point(balcony, 12 + EYE_HEIGHT), new THREE.Vector3(0, 8.9, 0)],
+    // Fourteen degrees up the nave: the skylight, the piers with their air
+    // outlets, the far arch and the marble spine all fit one frame.
     hall: [north.clone().multiplyScalar(202).setY(exterior.elevation + EYE_HEIGHT),
-           north.clone().multiplyScalar(210).setY(exterior.elevation + 7.6)],
+           north.clone().multiplyScalar(242).setY(exterior.elevation + 11.72)],
     gate: [point(gate.at(0, 59), exterior.elevation + EYE_HEIGHT), point(gate.center, 21)]
   };
   const destinations = {4:['mataf'], 5:['hijr'], 6:['riwaq'], 7:['hall'], 8:['safa','green'], 9:['gate','portal']};

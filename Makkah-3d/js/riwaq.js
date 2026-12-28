@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { groundStone } from './atmosphere.js';
-import { configure, surface, metal, reflection } from './textures.js';
+import { configure, surface, metal, reflection, relief, sobelNormals, wornCarpet } from './textures.js';
+import { directionBoard, BOARD, boardFinishes } from './wayfinding.js';
 import { finishInstances } from './instances.js';
+import { bounceFinishes, floorPool, ceilingHalo, wayfindingStand, signBoard, coolerStack, COOLERS, quranShelf, rahal, zamzamDispenser, uplight, woodFinishes, UPLIGHTS, SHELF, RAHAL, DISPENSER } from './fittings.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PLAN } from './world.js';
 
@@ -183,25 +185,41 @@ function roundel(height = false) {
   }, height);
 }
 
+// Rounded strapwork for the pierced railings, from the carving's height plate.
+function reliefOf(bump) {
+  const source=bump.image,n=512;
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=n;
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  ctx.drawImage(source,0,0,n,n);
+  const pixels=ctx.getImageData(0,0,n,n).data;
+  const height=Float32Array.from({length:n*n},(_,i)=>pixels[4*i]/255);
+  ctx.putImageData(new ImageData(sobelNormals(height,n,n,2.4),n,n),0,0);
+  return configure(new THREE.CanvasTexture(canvas),false);
+}
 function finishes() {
   const marble = surface('marble');
-  const relief = carving('color'), bump = carving('bump');
+  const carved = carving('color'), bump = carving('bump'), plate = relief(bump, 2.6), screen = carving('screen');
   const standard = (color, options = {}) =>
     new THREE.MeshStandardMaterial({color,roughness:.64,...options});
-  const stone = color => standard(color, {...marble, bumpScale:.1});
-  const carved = color => standard(color, {map:relief,bumpMap:bump,bumpScale:.39});
+  const stone = color => standard(color, marble);
+  const ornament = color => standard(color, {map:carved,...plate});
   return {
+    cream:stone(0xf4e6cd),
     marble:stone(0xfdfaf9), shade:standard(0xa79989,surface('limestone')), sandstone:standard(0xe4ab78,surface('limestone')),
-    relief:carved(0xfffcf6), ochre:carved(0xe1ac79),
+    relief:ornament(0xfffcf6), ochre:ornament(0xe1ac79),
     edge:standard(0xf4eee3), granite:standard(0x796f6a,{...surface('granite'),...reflection(.21)}), bronze:standard(0x896432,metal(.39,.84)),
     gold:standard(0xe4af54,metal(.26,.96)),
     steel:standard(0x9a9fa0,metal(.34)), dark:standard(0x494344),
-    teal:standard(0x136056), lattice:standard(0xc8af8a,{map:carving('screen'),alphaTest:.44,side:THREE.DoubleSide}),
-    medallion:standard(0xffffff,{map:roundel(),bumpMap:roundel(true),bumpScale:.26,alphaTest:.5,roughness:.38}),
+    teal:standard(0x136056), lattice:standard(0xc8af8a,{map:screen,alphaTest:.44,side:THREE.DoubleSide}),
+    medallion:standard(0xffffff,{map:roundel(),...relief(roundel(true),1.7),alphaTest:.5,roughness:.38}),
     glass:new THREE.MeshPhysicalMaterial({color:0x79b2ae,roughness:.14,transparent:true,opacity:.44,
       depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,clearcoat:1}),
     lamp:new THREE.MeshBasicMaterial({color:0xffe2a1,toneMapped:false}),
     light:new THREE.MeshBasicMaterial({color:0xfff8e9,toneMapped:false}),
+    reflector:standard(0x1c1d20,{roughness:.6}),
+    mashrabiya:standard(0xb98a4c,{map:screen,normalMap:reliefOf(bump),alphaTest:.44,side:THREE.DoubleSide,...metal(.38,.62)}),
+    ledge:new THREE.MeshBasicMaterial({name:'Gallery ledge light',color:0x8a7450,toneMapped:false}),
     dome:standard(0xfffcf2,surface('limestone'))
   };
 }
@@ -311,8 +329,14 @@ function arch(template, m, spring, apex, top, halfSpan, depth, historic=false) {
   const rim = historic ? .28 : .42;
   const edge = (offset,z,flat=false) => i => point(i,offset,z,flat);
   strip(surround,edge(rim,face),edge(rim,face,true));
-  strip(m.shade,edge(0,-face),edge(0,-face,true),true);
-  strip(m.shade,edge(0,-face),edge(0,face),false,true);
+  // The gallery side and the soffit are seen at arm's length from the walk.
+  const inner = historic ? m.shade : m.cream;
+  strip(inner,edge(0,-face),edge(0,-face,true),true);
+  strip(inner,edge(0,-face),edge(0,face),false,true);
+  if (!historic) {
+    strip(m.gold,edge(.10,-face-.012),edge(.15,-face-.012),true);
+    strip(m.gold,edge(-.006,-face+.10),edge(-.006,-face+.14),false,true);
+  }
   const profile = [[0,0],[.12,.075],[.31,.075],[.37,.025],[.45,.025],
     [.53,.11],[.84,.11],[.94,.15],[1,0]];
   for (let k=1;k<profile.length;k++) {
@@ -345,6 +369,10 @@ function modernPier(m) {
       pier.box(m.edge,.113,.30,.175,i*.19,y+.145,.839);
   }
   pier.box(m.relief,1.47,7.16,1.53,0,16.71,0);
+  // Veined cladding wraps the returns and the gallery face of the upper pier.
+  pier.box(m.cream,1.51,7.16,1.52,0,16.71,-.03);
+  for (const side of [-1,1]) pier.box(m.gold,.026,6.9,.026,side*.742,16.69,-.795);
+  for (const y of [13.38,20.02]) pier.box(m.gold,1.46,.028,.022,0,y,-.795);
   for (const side of [-1,1]) pier.box(m.edge,.07,6.98,.09,side*.70,16.69,.805);
   const disk = new THREE.CylinderGeometry(.89,.89,.16,40).rotateX(PI/2);
   pier.add(m.edge,disk,0,18.01,.89);
@@ -356,14 +384,48 @@ function balustrade(m) {
   const rail = new Template('Recessed marble and glass balustrades');
   rail.box(m.marble,BAY,.91,.42,0,-.34,0);
   rail.box(m.relief,BAY,.55,.06,0,-.337,.231);
-  for (const y of [-.72,.044,.35,BALUSTRADE_TOP-.0425])
+  for (const y of [-.72,.044,.35])
     rail.box(m.edge,BAY,.085,.52,0,y,0);
-  rail.box(m.marble,BAY,.29,.32,0,.198,0);
-  rail.panel(m.glass,BAY,.79,0,.778,.04);
-  rail.box(m.steel,BAY,.058,.145,0,1.114,.05);
-  for (let i=-3;i<=3;i++)
-    rail.box(m.steel,.073,.81,.115,i*BAY/7,.756,.045);
+  // Polished capstone with a drip groove, two bevels and twin brass lines.
+  const top=BALUSTRADE_TOP, section=new THREE.Shape();
+  section.moveTo(.20,1.095);
+  for (const [z,y] of [[.20,1.095],[.235,1.125],[.30,1.132],[.315,1.150],[.315,1.190],[.283,top],
+    [-.283,top],[-.315,1.190],[-.315,1.150],[-.30,1.132],[-.235,1.125]]) section.lineTo(-z,y);
+  const cap=new THREE.ExtrudeGeometry(section,{depth:BAY,bevelEnabled:false}).translate(0,0,-BAY/2).rotateY(PI/2);
+  const at=cap.attributes.position,uv=cap.attributes.uv;
+  for (let i=0;i<at.count;i++) uv.setXY(i,at.getX(i)/2.4,(at.getZ(i)+at.getY(i))/2.4);
+  cap.setIndex(Array.from({length:at.count},(_,i)=>i));
+  rail.add(m.cream,cap);
+  for (const z of [-.19,.19]) rail.box(m.gold,BAY,.007,.014,0,top,z);
+  rail.box(m.cream,BAY,.29,.32,0,.198,0);
+  rail.panel(m.mashrabiya,BAY,.72,0,.742,.04,9,.675);
+  for (const y of [.405,1.085]) rail.box(m.bronze,BAY,.034,.085,0,y,.04);
+  for (let i=-3;i<=3;i++) {
+    rail.box(m.bronze,.073,.70,.115,i*BAY/7,.744,.045);
+    rail.box(m.gold,.085,.03,.127,i*BAY/7,.744,.045);
+  }
   return rail;
+}
+
+// A toe line on the walk, a ledge line towards the court and a soft contact
+// strip along the kerb. The lines are emissive only.
+function kerbAccents(m) {
+  const kerb=new Template('Riwaq • gallery kerb accents');
+  kerb.box(m.ledge,BAY,.020,.022,0,.103,-.172);
+  kerb.box(m.ledge,BAY,.024,.024,0,-.777,.215);
+  const map=canvasTexture(64,(ctx,n)=>{
+    const fall=ctx.createLinearGradient(0,0,0,n);
+    fall.addColorStop(0,'rgba(24,20,16,0)');
+    fall.addColorStop(.6,'rgba(24,20,16,.18)');
+    fall.addColorStop(1,'rgba(24,20,16,.62)');
+    ctx.fillStyle=fall;ctx.fillRect(0,0,n,n);
+  });
+  map.wrapS=map.wrapT=THREE.ClampToEdgeWrapping;
+  // v = 1 is the open floor, v = 0 the kerb.
+  const strip=new THREE.PlaneGeometry(BAY,.62).rotateX(-PI/2);
+  kerb.add(new THREE.MeshBasicMaterial({map,transparent:true,depthWrite:false,
+    polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),strip,0,.019,-.565);
+  return kerb;
 }
 
 function buildModern(m) {
@@ -387,7 +449,13 @@ function buildModern(m) {
   for (const side of [-1,1]) {
     const housing = new THREE.BoxGeometry(.89,.5,.26).rotateX(.49);
     mast.add(m.steel,housing,side*.52,3.57,.07);
-    mast.add(m.light,new THREE.PlaneGeometry(.806,.406).rotateX(.49),side*.52,3.50,.196);
+    // Six separate lenses in a dark reflector, under a short visor.
+    mast.add(m.reflector,new THREE.PlaneGeometry(.83,.44).rotateX(.49),side*.52,3.507,.193);
+    for (let i=-1;i<=1;i++) for (const j of [-1,1]) {
+      const lens=new THREE.CircleGeometry(.092,16).translate(i*.258,j*.102,.006).rotateX(.49);
+      mast.add(m.light,lens,side*.52,3.507,.193);
+    }
+    mast.add(m.steel,new THREE.BoxGeometry(.93,.022,.20).rotateX(.49),side*.52,3.765,.285);
   }
   const back = new Template('Inner gallery piers');
   chamferedPier(back,m.marble,REAR_PIER,ROOF,REAR_PIER,ROOF/2,.175);
@@ -397,7 +465,7 @@ function buildModern(m) {
   }
   for (const y of [5.22,11.26,19.74])
     chamferedPier(back,m.marble,1.55,.39,1.54,y,.205);
-  return {pier:modernPier(m),facade,lower,rail:balustrade(m),parapet,mast,back};
+  return {pier:modernPier(m),facade,lower,rail:balustrade(m),kerb:kerbAccents(m),parapet,mast,back};
 }
 
 // The outer aisle is open at grade. Screened side panels narrow each exit
@@ -417,6 +485,8 @@ function buildRear(m) {
     bay.box(m.granite,.39,.38,.56,jamb,.19,0);
     bay.box(m.bronze,.17,.74,.12,jamb,2.78,.32);
     bay.box(m.lamp,.095,.585,.081,jamb,2.78,.396);
+    bay.add(bounceFinishes().floor,floorPool(2.3,2.0),jamb,.034,1.15);
+    bay.add(bounceFinishes().wall,new THREE.PlaneGeometry(1.5,2.8),jamb,2.85,.345);
   }
   const screen = new Template('Upper mashrabiya and recessed niches');
   screen.box(m.dark,BAY,5.59,.17,0,2.79,-.27);
@@ -834,10 +904,12 @@ function interiorFinishes() {
     }
   });
   return {
-    coffer:new THREE.MeshStandardMaterial({map:pattern,bumpMap:cofferMap(true),bumpScale:.33,
+    coffer:new THREE.MeshStandardMaterial({map:pattern,...relief(cofferMap(true),2.4),
       roughness:.78,emissiveMap:pattern,emissive:0xd9e4ff,emissiveIntensity:.195}),
     diffuser:new THREE.MeshStandardMaterial({map:grille,roughness:.69}),
-    carpet:new THREE.MeshStandardMaterial(surface('carpet',carpetMap())),
+    // Velvet lifts the pile at grazing angles, without any extra light.
+    carpet:wornCarpet(new THREE.MeshPhysicalMaterial({...surface('carpet',carpetMap()),
+      sheen:.30,sheenColor:0x2c5a44,sheenRoughness:.50})),
     fretwork:new THREE.MeshBasicMaterial({map:fretwork,toneMapped:false}),
     brass:new THREE.MeshStandardMaterial({color:0xe2ab57,...metal(.295,.91,1.04)}),
     chrome:new THREE.MeshStandardMaterial({color:0xc5c6c2,...metal(.24,.95)}),
@@ -1101,7 +1173,7 @@ function coolerFinishes(m) {
     ctx.fillStyle=ctx.createPattern(tile,'repeat');
     ctx.fillRect(0,0,n,n);
   });
-  m.ribs=new THREE.MeshStandardMaterial({color:0xeee0bd,map:ribs,bumpMap:ribs,bumpScale:.095,roughness:.47});
+  m.ribs=new THREE.MeshStandardMaterial({color:0xeee0bd,map:ribs,...relief(ribs,.7),roughness:.47});
   const identity=canvasTexture(256,ctx=>{
     ctx.strokeStyle=ctx.fillStyle='#493c29';
     ctx.lineWidth=4;
@@ -1142,13 +1214,40 @@ function bayPanels(name, material, downward) {
 }
 
 function galleryInterior(root,m,colliders) {
-  Object.assign(m,interiorFinishes());
+  Object.assign(m,interiorFinishes(),woodFinishes());
   coolerFinishes(m);
   const ceiling=bayPanels('Octagonal plaster coffers',m.coffer,true);
   const carpets=bayPanels('Emerald prayer rows',m.carpet,false);
   const beams=moldedBeam(m);
   const lights=chandelier(m,true);
   const stations=coolerRack(m,true);
+  const shelves=new Template('Riwaq • Quran shelves');
+  const green=new Template('Riwaq • green mushaf rahals');
+  const burgundy=new Template('Riwaq • burgundy mushaf rahals');
+  const dispensers=new Template('Riwaq • Zamzam dispensers');
+  quranShelf(shelves,m);
+  rahal(green,m);
+  rahal(burgundy,m,true);
+  zamzamDispenser(dispensers,m);
+  const stacks=new Template('Riwaq • Zamzam cooler stacks');
+  coolerStack(stacks,m);
+  const pools=new Template('Riwaq • chandelier floor pools');
+  pools.add(bounceFinishes().floor,floorPool(1));
+  const halos=new Template('Riwaq • chandelier ceiling halos');
+  halos.add(bounceFinishes().ceiling,ceilingHalo(1));
+  const spots=new Template('Riwaq • recessed downlights');
+  spots.add(m.brass ?? m.gold,new THREE.LatheGeometry([[.078,-.004],[.082,-.022],[.112,-.026],[.128,-.010],[.130,.004]]
+    .map(p=>new THREE.Vector2(...p)).reverse(),18));
+  spots.add(m.lamp,new THREE.CircleGeometry(.080,16).rotateX(PI/2),0,-.008,0);
+  spots.add(bounceFinishes().ceiling,ceilingHalo(1.15),0,-.012,0);
+  // One board per quarter of the ring, read by walkers in both directions.
+  const boards=Array.from({length:4},(_,sector)=>{
+    const board=new Template('Riwaq • illuminated direction boards '+(sector+1));
+    directionBoard(board,2*sector,2*sector+1,-PI/2);
+    return board;
+  });
+  const hangers=new Template('Riwaq • direction board hangers');
+  for (const z of [-1.6,1.6]) hangers.add(boardFinishes().frame,new THREE.CylinderGeometry(.022,.022,1,8),0,.5,z);
   const contact=new Template('Cart contact shade');
   const shade=canvasTexture(256,(ctx,n)=>{
     const gradient=ctx.createRadialGradient(n/2,n/2,0,n/2,n/2,n/2);
@@ -1183,7 +1282,16 @@ function galleryInterior(root,m,colliders) {
       const start=inner+i*step, end=start+step;
       ceiling.add(a,b,start,end,y);
       beam(radial(a,start),radial(b,start),y);
-      lights.place(frame.point((start+end)/2),frame.yaw,1,1,1,y);
+      const center=frame.point((start+end)/2);
+      lights.place(center,frame.yaw,1,1,1,y);
+      // The pool stops short of the balcony edge and the rear screens.
+      const below=level===ROOF?12:level===12?6:0;
+      const w=Math.min(frame.width*.92,8.4),d=Math.min(depth/divisions*.94,7.4);
+      pools.place(center,frame.yaw,w,1,d,below+.036);
+      halos.place(center,frame.yaw,w*.86,1,d*.86,y-.03);
+      const axis=new THREE.Vector2(cos(frame.yaw),-sin(frame.yaw));
+      for (const u of [-1,1]) for (const v of [-1,1])
+        spots.place(center.clone().addScaledVector(axis,u*frame.width*.33).addScaledVector(frame.inward,v*depth/divisions*.32),frame.yaw,1,1,1,y-.012);
     }
     beam(radial(a,outer),radial(b,outer),y);
     beam(radial(a,inner),radial(a,outer),y);
@@ -1196,7 +1304,7 @@ function galleryInterior(root,m,colliders) {
     if(destination) destination.place(frame.point(inner),frame.yaw,1,1,1,y-.23);
   }
 
-  function furnish(bay,frame,inward,pierYaw,index) {
+  function furnish(bay,frame,inward,pierYaw,index,transition) {
     if (bay.entrance) return;
     const distance=-frame.center.dot(frame.inward);
     const rows=bay.historic ? 1 : 2;
@@ -1214,6 +1322,48 @@ function galleryInterior(root,m,colliders) {
         contact.place(point,pierYaw,1,1,1,level);
         colliders.add(point,pierYaw,2.05,.73,level+1.455,level,true);
       }
+      if(index%4===1 && !bay.firstInRun) {
+        const point=bay.a.clone().multiplyScalar(REAR).addScaledVector(inward,.98);
+        stacks.place(point,pierYaw,1,1,1,level);
+        contact.place(point,pierYaw,.46,1,.62,level);
+        colliders.add(point,pierYaw,COOLERS.width,COOLERS.depth,level+COOLERS.height,level,true);
+      }
+      if(index%4===0 && !bay.firstInRun) {
+        const point=bay.a.clone().multiplyScalar(REAR).addScaledVector(inward,1);
+        dispensers.place(point,pierYaw,1,1,1,level);
+        contact.place(point,pierYaw,.62,1,.72,level);
+        colliders.add(point,pierYaw,DISPENSER.width,DISPENSER.depth,level+DISPENSER.height,level,true);
+      }
+      if(index%2===1 && !bay.firstInRun && !transition) {
+        // Back onto the court-side pier at grade. Upstairs the balustrade
+        // passes behind the pier, so the case stands clear of its coping.
+        const front=bay.historic ? SETBACK : 1;
+        const setback=Math.max(1.02,level ? .017*bay.a.length()+.52 : 0);
+        const point=bay.a.clone().multiplyScalar(front).addScaledVector(inward,-setback);
+        shelves.place(point,pierYaw+PI,1,1,1,level);
+        contact.place(point,pierYaw,.70,1,.56,level);
+        colliders.add(point,pierYaw,SHELF.width,SHELF.depth,level+SHELF.height,level,true);
+      }
+      if(index%2===0) {
+        // Reading stands along the front carpet edge, with a walking gap
+        // wider than the player between neighbours.
+        const line=frame.point(back-pitch*rows,.34);
+        const axis=new THREE.Vector2(cos(frame.yaw),-sin(frame.yaw));
+        for(let i=0;i<4;i++) {
+          const point=line.clone().addScaledVector(axis,(i-1.5)*1.34);
+          (i%2 ? burgundy : green).place(point,frame.yaw+PI,1,1,1,level);
+          colliders.add(point,frame.yaw,RAHAL.width,RAHAL.depth,level+RAHAL.height,level,true);
+        }
+      }
+    }
+  }
+  // Hung under the cross beams, at least 3.8 m clear of the floor.
+  function direct(bay,pierYaw,front) {
+    const spot=bay.a.clone().multiplyScalar((front+REAR)/2);
+    for (const level of [0,6,12]) {
+      const y=level+(level===12?5.2:4.2),top=(level===12?ROOF:level+6)-.5;
+      boards[bay.sector].place(spot,pierYaw,1,1,1,y);
+      hangers.place(spot,pierYaw,1,top-y-BOARD.height/2,1,y+BOARD.height/2);
     }
   }
   function finish() {
@@ -1226,9 +1376,18 @@ function galleryInterior(root,m,colliders) {
     racks.name='Riwaq • Zamzam stations';
     stations.emit(racks);
     root.add(racks);
+    // Named groups let the expansion halls reuse these exact batches. The
+    // courtyard mirror cannot resolve them, so keep them out of that pass.
+    for(const assembly of [shelves,green,burgundy,dispensers,stacks,pools,halos,spots,hangers,...boards]) {
+      const group=new THREE.Group();
+      group.name=assembly.name;
+      assembly.emit(group);
+      group.traverse(node=>node.layers.set(3));
+      root.add(group);
+    }
     return carpets.finish(root);
   }
-  return {soffit,furnish,finish};
+  return {soffit,furnish,direct,finish};
 }
 
 export function buildRiwaq(scene) {
@@ -1244,6 +1403,14 @@ export function buildRiwaq(scene) {
   const colliders=colliderIndex();
   const interior=galleryInterior(root,m,colliders);
 
+  const uplights=new Template('Riwaq • '+UPLIGHTS);
+  uplight(uplights);
+  // Two quiet signs flank each open passage to the court.
+  const signs=[signBoard('المصليات','Prayer Halls'),signBoard('ماء زمزم','Zamzam Water')].map((board,i)=>{
+    const stand=new Template('Riwaq • wayfinding stands '+(i+1));
+    wayfindingStand(stand,m.brass,board);
+    return stand;
+  });
   const contacts = [];
   function support(template,point,yaw,w,d,height) {
     contacts.push({point,radius: .5 * Math.max(w,d)});
@@ -1252,6 +1419,7 @@ export function buildRiwaq(scene) {
   }
   function placeRail(center,yaw,scale,level) {
     modern.rail.place(center,yaw,scale,1,1,level);
+    modern.kerb.place(center,yaw,scale,1,1,level);
     colliders.add(center,yaw,BAY*scale,.52,level+BALUSTRADE_TOP,level+BALUSTRADE_BASE,true);
   }
   function placeParapet(center,yaw,scale) {
@@ -1277,10 +1445,18 @@ export function buildRiwaq(scene) {
     const pierYaw=Math.atan2(inward.x,inward.y);
     const front=bay.historic ? SETBACK : 1;
     const frontWidth=width*front/BAY;
-    interior.furnish(bay,frame,inward,pierYaw,i);
+    interior.furnish(bay,frame,inward,pierYaw,i,bay.historic!==prev.historic);
+    // Boards stand one bay inside each end of a run and near its middle.
+    const run=bays.filter(other=>other.sector===bay.sector && !other.entrance),place=run.indexOf(bay);
+    if (bay.historic===prev.historic && [1,Math.floor(run.length/2),run.length-1].includes(place))
+      interior.direct(bay,pierYaw,front);
     modern.facade.place(point(front),yaw,frontWidth);
     placeParapet(point(front),yaw,frontWidth);
     support(modern.pier,a.clone().multiplyScalar(front),pierYaw,1.74,1.54,ROOF);
+    // Two flush fittings graze each court-facing pier and its archivolt.
+    const across=new THREE.Vector2(cos(pierYaw),-sin(pierYaw));
+    for (const side of [-1,1]) uplights.place(a.clone().multiplyScalar(front)
+      .addScaledVector(inward,1.3).addScaledVector(across,side*.52),pierYaw);
     support(modern.back,a.clone().multiplyScalar(REAR),pierYaw,1.3,1.3,ROOF);
 
     // End piers on both lines form the two returns beside the historic run.
@@ -1295,6 +1471,11 @@ export function buildRiwaq(scene) {
       for (const level of [6,12]) placeRail(transition.center,transition.yaw,factor,level);
     }
 
+    if (entrance) [a,b].forEach((corner,k)=>{
+      const spot=corner.clone().addScaledVector(frame.inward,2.35);
+      signs[k].place(spot,yaw);
+      colliders.add(spot,yaw,.62,.44,1.80);
+    });
     if (!entrance) {
       groundArch(point(front,-.25),yaw,frontWidth);
       const rearScale=width*REAR/BAY;
@@ -1322,6 +1503,7 @@ export function buildRiwaq(scene) {
       interior.soffit(bay,frame,1,SETBACK,7.62);
       if (prev.historic) support(historic.column,a,pierYaw,.98,.98,7.62);
       support(historic.column,frame.center,yaw,.98,.98,7.62);
+      uplights.place(point(1,.92),yaw,.8,.8,.8);
       for (const t of [.25,.75]) {
         const center=a.clone().lerp(b,t);
         historic.arches.place(center,yaw,width/(2*BAY));
@@ -1332,7 +1514,8 @@ export function buildRiwaq(scene) {
     }
   }
   const walkableFloors=[floor.finish(),interior.finish()];
-  for (const assembly of [...Object.values(modern),...Object.values(historic), rear.bay, rear.screen, rear.crown]) assembly.emit(root);
+  for (const assembly of [...Object.values(modern),...Object.values(historic), rear.bay, rear.screen, rear.crown, uplights, ...signs]) assembly.emit(root);
+  for (const node of root.children) if (node.name.endsWith(UPLIGHTS)) node.layers.set(3);
   shadeApron(root,bays,contacts,polished);
   groundStone(root,new Set(['Marble piers and capitals','Inner gallery piers',
     'Ground floor archways','Pointed arches and carved spandrels','Rear aisle and recessed screens',
@@ -1342,5 +1525,6 @@ export function buildRiwaq(scene) {
   // The outer roof shares these exact slab vertices. Expose a copy so
   // exterior builders never need to guess the ring from pier instances.
   const roofEdge=bays.map(({a})=>a.clone().multiplyScalar(REAR));
-  return {root,walkableFloors,roofEdge,roofHeight:ROOF,constrain:colliders.constrain};
+  const rearBays=bays.map(({a,b,entrance})=>({a:a.clone().multiplyScalar(REAR),b:b.clone().multiplyScalar(REAR),entrance}));
+  return {root,walkableFloors,roofEdge,rearBays,roofHeight:ROOF,constrain:colliders.constrain};
 }
