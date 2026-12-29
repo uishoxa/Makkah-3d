@@ -1447,7 +1447,7 @@ export function buildMinarets(scene,world,riwaq,sunDirection,hallModels) {
   passageStructure(plan,inner,m,colliders,assemblies,halls);
   const hallCarpet=halls.finish();
   groundStone(architecture,new Set(['Zone 1 • marble columns and luminous capitals',
-    'Zone 1 • monumental nave piers and luminous capitals','Zone 1 • nave marble pillars','Zone 1 • nave focal arches',
+    'Zone 1 • monumental nave piers and luminous capitals','Zone 1 • nave marble pillars','Zone 1 • side aisle marble pillars','Zone 1 • nave focal arches',
     'Zone 1 • carved pointed arches','Zone 1 • projecting corner piers','Zone 1 • mashrabiya wall bays','Zone 1 • bronze doorway bays',
     'Zone 1 • Mataf-side gallery wall','Zone 1 • inner entrance arches',
     'Zone 1 • portal linings']),[elevation],[elevation+7.44,elevation+15.84]);

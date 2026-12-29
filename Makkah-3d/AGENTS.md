@@ -3,7 +3,7 @@
 Walkable 3D model of Masjid al-Haram in Three.js r187. ES modules, no build step, 1 unit is 1 metre.
 
 - **Layout:** true asymmetric four-wing footprint. The Mataf ring is in the centre, the King Fahd wing with three terracotta domes to the southwest, the Mas’a gallery with the octagonal Safa and Marwah pavilions to the east, and the King Abdullah wing with skylight penthouses and four pedestrian skybridges to the north.
-- **Version:** v7.1 (29 December 2026). All zones and every upgrade listed below are complete.
+- **Version:** v7.2 (29 December 2026). All zones and every upgrade listed below are complete.
 - **Source of truth:** the `main` branch of `uishoxa/Makkah-3d`. The app is in the `Makkah-3d/` folder.
 - **This file** holds the current state and the rules for every coding tool. `CLAUDE.md` only imports it. Codex reads at most 32 KiB of project instructions by default, so keep this file under 28 KiB.
 - **`docs/HISTORY.md`** holds the design notes, measurements, references and checks for each version. Read the section on a part before you change that part.
@@ -56,6 +56,7 @@ In this file, update the version, feature table, limitations and next steps. Add
 | v6.2 | Full anisotropy, larger Sobel relief maps, shuffled stone blocks, micro layers for stone, metal and thread, pile carpets, fractured granite | `textures` and most builders |
 | v7.0 | Performance: culled clusters, up to six levels of detail, scheduled mirrors, folded post passes, grid floor lookup, warm-up behind the start button, `F3` overlay, Graphics panel and benchmark | `detail`, `simplify`, `reflections`, `floors`, `warmup`, `quality`, `profiler`, `benchmark` |
 | v7.1 | Olive floral carpets throughout the halls and Riwaq, paired marble pillars and alternating patterned and three-tier nave chandeliers | `hall-models`, `carpets`, `nave`, `halls`, `riwaq`, `atmosphere` |
+| v7.2 | Separate carpet runners with bare marble between them, a second pillar and lantern in the side aisles, teachers' chairs and slatted oak Quran bookcases | `halls`, `hall-models`, `bookcase`, `nave` |
 
 ## Controls
 
@@ -80,7 +81,8 @@ URL hashes open a stop directly: `mataf`, `hijr`, `riwaq`, `hall`, `safa`, `masa
 - `js/kaaba.js` models the Kaaba, its Kiswah with subtle wind cloth physics, Hijr Ismail, and Maqam Ibrahim. `js/kiswah.js` draws the weave, the embroidery and the chased gold of the door.
 - `js/riwaq.js` builds the three-tier inner arcades, coffered ceilings, chandeliers, and Zamzam stations.
 - `js/minarets.js` builds the monumental gates and minarets and integrates the detailed expansion prayer halls from `js/halls.js`, which cover the whole outer footprint. `js/nave.js` adds the raised King Abdullah nave to them.
-- `js/hall-models.js` loads the three case-sensitive GLB paths under `./models/` once before building the galleries. Select only the separate chandelier child. Keep the two pendants alternating with the three original fittings. `js/carpets.js` shares the GLB pile and binding across all levels and supplies the walking surfaces to the floor index.
+- `js/hall-models.js` loads the six case-sensitive GLB paths under `./models/` once before building the galleries. `Marble-pillar.glb` and `marble_pillar.glb` are different models. Select only the separate `Chandelier` child of the ornamental file, never its ceiling. `fitModel` centres each model on its footprint. `js/carpets.js` shares the GLB pile and binding across all levels and supplies the walking surfaces to the floor index.
+- **Hall furnishing rules** — `Marble-pillar.glb` and the ornamental chandelier belong to the nave. `marble_pillar.glb` takes every second column line beside it and alternates with the luminous columns. `chandelier.glb` alternates with the tiered brass fittings by aisle. Carpets are separate 1.24 m runners with 0.55 m of marble between them. Keep the spine, cross-aisles, doorways, wall paths and plinths bare. `js/bookcase.js` builds the tall bookcase from two pictures, because no bookcase GLB exists.
 - `js/fittings.js` holds the shared micro-details: Quran shelves, rahals, Zamzam dispensers, crowd stanchions and recessed uplights.
 - `js/gates.js` adds the gate name plaques, open bronze doors, engraved panels and facade lighting. `js/wayfinding.js` owns the bundled Arabic font, the inscription helper and the direction-board atlas. `js/piazza.js` lays the banded forecourt and its rails, bollards, site maps and mist.
 - `js/basin.js` builds the 360° ring of granite ridges, its own distance air and the hillside lamps. `js/life.js` holds the doves over the Kaaba and the forecourt.
@@ -115,8 +117,8 @@ URL hashes open a stop directly: `mataf`, `hijr`, `riwaq`, `hall`, `safa`, `masa
 
 ## Known limitations
 
-- **60 FPS across the site is unverified.** The v7.1 GTX 1650 checks at 1080p High averaged above 60 at teleport `7`, with slower frames in the Riwaq. See `docs/HISTORY.md` for the sample lengths and hardware.
-- Startup requires the three GLBs (about 22 MiB combined). The full carpet model runs beside the marble spine. Other blocks fit the same artwork, normal map and bound edges to lighter surfaces.
+- **60 FPS across the site is unverified.** The v7.1 GTX 1650 checks at 1080p High averaged above 60 at teleport `7`, with slower frames in the Riwaq. v7.2 has not been measured on that card. See `docs/HISTORY.md` for the sample lengths and hardware.
+- Startup requires the six GLBs (about 27 MiB combined). The full carpet model runs beside the marble spine. Other blocks fit the same artwork, normal map and bound edges to lighter surfaces.
 - GPU memory, counted from every WebGL allocation at 1920 × 1080, is about 1.1 GiB. Most of it is textures.
 - The busiest views (aerial, King Abdulaziz Gate, piazza) still take 1,700–2,000 draw calls and 3–4 million triangles when a mirror refreshes.
 - The start button opens later than in v6.2 (38 s against 12 s in software), because everything is compiled, uploaded and drawn once first. Even frames come sooner than before.

@@ -162,7 +162,7 @@ function skylightWell(map) {
 
 export function buildNave(api, m, kit) {
   const {Assembly, archPoint, stoneBlock, archivolt, lancet, sitePoint, siteYaw, colliders} = api;
-  const {canvas, archBand, ring, rod, turnProfile, lantern, glowCross, frameInlay, visibleFaces, collar} = kit;
+  const {canvas, archBand, ring, frameInlay, visibleFaces} = kit;
   const well = skylightWell(skylightMap(canvas));
 
   // Vault shell: two coffered haunches and a level crown with an octagonal eye.
@@ -359,47 +359,6 @@ export function buildNave(api, m, kit) {
   const pendants = new Assembly('Zone 1 • ornamental nave chandeliers');
   fitModel(api.hallModels.chandelier, pendants, {width: 12, top: boss});
 
-  // Three tiers of lit rings, about 12 m across. The largest globes stand on
-  // the widest ring. Its rods run unbroken to the spider in the well, and the
-  // stem carries the two inner tiers up to the boss.
-  const heroes = new Assembly('Zone 1 • hero nave chandeliers');
-  const hang = PANE - .22;
-  heroes.drum(m.brass, .095, .095, 14.9, PANE - .36, 12);
-  heroes.drum(m.brass, .15, .27, PANE - .62, PANE - .38, 16);
-  turnProfile(heroes, m.brass, [[0, 13.9], [.34, 14.1], [.52, 14.6], [.34, 15.1], [.18, 15.6], [.30, 15.9], [.12, 16.3]], 20);
-  for (const [y, size] of [[17.7, .30], [19.7, .22]]) {
-    heroes.add(m.brass, new THREE.SphereGeometry(size, 18, 12), 0, y, 0);
-    ring(heroes, m.bronze, size + .035, size - .06, y - .028, .056, 24);
-  }
-  for (const [tier, [r, y, n, globe]] of [[5.9, 11.7, 24, .285], [4.15, 10.2, 16, .235], [2.45, 8.9, 8, .19]].entries()) {
-    const inner = r - .46, repeats = Math.round(2 * PI * r / 1.02);
-    // Lit pierced bands between slim cast flanges, inside and out.
-    collar(heroes, m.filigree, r, y + .06, y + .56, repeats, 72);
-    collar(heroes, m.filigree, inner, y + .06, y + .56, repeats, 72, 0, 0, true);
-    ring(heroes, m.brass, r + .075, inner - .075, y, .062, 72);
-    ring(heroes, m.brass, r + .075, inner - .075, y + .56, .062, 72);
-    ring(heroes, m.bronze, r + .035, inner - .035, y + .622, .030, 72);
-    ring(heroes, m.glow, r - .13, inner + .13, y - .022, .030, 72);
-    for (const at of [r - .05, inner + .05]) ring(heroes, m.brass, at + .022, at - .022, y - .045, .048, 72);
-    for (let i = 0; i < 8; i++) {
-      const a = PI / 8 + i * PI / 4, [top, high] = [[3.30, hang], [.30, 17.7], [.44, 14.6]][tier], from = r - .23;
-      rod(heroes, m.brass, [from * sin(a), y + .60, from * cos(a)], [top * sin(a), high, top * cos(a)], .030, 8);
-      heroes.drum(m.brass, .085, .050, y + .64, y + .80, 10, from * sin(a), from * cos(a));
-      if (!tier) heroes.drum(m.brass, .055, .095, hang - .10, hang + .04, 10, top * sin(a), top * cos(a));
-    }
-    for (let i = 0; i < n; i++) {
-      const a = (i + .5) * 2 * PI / n + (n === 8 ? PI / 8 : 0), x = (r - .23) * sin(a), z = (r - .23) * cos(a), base = y + .652;
-      // Gallery cup, blown globe and a small crown with its finial.
-      heroes.drum(m.brass, globe * .34, globe * .72, base, base + globe * .52, 12, x, z);
-      heroes.add(m.globe, new THREE.SphereGeometry(globe, 16, 12), x, base + globe * 1.36, z);
-      heroes.drum(m.brass, globe * .44, globe * .16, base + globe * 2.24, base + globe * 2.52, 12, x, z);
-      heroes.drum(m.brass, globe * .10, globe * .02, base + globe * 2.52, base + globe * 2.95, 8, x, z);
-    }
-  }
-  lantern(heroes, m, 0, 7.9, 0, 1.5, true);
-  heroes.drum(m.brass, .06, .06, 8.9, 14, 10);
-  glowCross(heroes, m, 11.2, 9.5);
-
   // Warm light returned to the vault. The decal follows the coffers 0.42 m
   // clear of them, fades to nothing at the ribs and leaves the well open.
   const lift = new Assembly('Zone 1 • hero vault glow');
@@ -430,11 +389,9 @@ export function buildNave(api, m, kit) {
     vault.place(sitePoint(u, 0), along);
     eyes.place(sitePoint(u, 0), along);
     wells.push(sitePoint(u, 0));
-    // Alternate the original rings and the patterned pendants at the five
-    // existing lamp positions. The first one ahead of teleport 7 is a pendant.
+    // The five large ornamental fittings belong to the nave alone.
     if ((u - NAVE.from - 9) % (2 * NAVE.bay) === 0) {
-      const fixture = lamps.length % 2 ? pendants : heroes;
-      fixture.place(sitePoint(u, 0), along);
+      pendants.place(sitePoint(u, 0), along);
       lift.place(sitePoint(u, 0), along);
       lamps.push(u);
     }
@@ -451,8 +408,8 @@ export function buildNave(api, m, kit) {
   markers.place(sitePoint(NAVE.to, 0), across + PI);
   for (const u of [NAVE.from, NAVE.to]) for (const s of [-1, 1]) colliders.add(sitePoint(u, s * 15.7), across, 2.1, 1.5, 0, 17.2);
 
-  return {pier, piers, heroes, pendants, lamps, wells, rim: RIM, railing,
-    parts: [vault, ribs, eyes, pillars, piers, mats, gallery, cornice, screen, markers, heroes, pendants, lift],
+  return {pier, piers, pendants, lamps, wells, rim: RIM, railing,
+    parts: [vault, ribs, eyes, pillars, piers, mats, gallery, cornice, screen, markers, pendants, lift],
     // Column lines of the raised bays, both ends included.
     at: (u, v) => u > NAVE.from - 1 && u < NAVE.to + 1 && abs(abs(v) - NAVE.line) < 1};
 }

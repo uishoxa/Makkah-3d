@@ -691,7 +691,7 @@ const shadowCasters = new Set([
   'Ablaq portals • upper lancets and screens', 'Historic white domes', 'Historic stone columns', 'Historic sandstone arches',
   'Inner gallery piers', 'Ground floor archways', 'Marble passage supports',
   'Zone 1 • marble columns and luminous capitals', 'Zone 1 • monumental nave piers and luminous capitals',
-  'Zone 1 • nave marble pillars', 'Zone 1 • carved pointed arches'
+  'Zone 1 • nave marble pillars', 'Zone 1 • side aisle marble pillars', 'Zone 1 • carved pointed arches'
 ]);
 const dayOverlays = new Set(['Shaded piazza and entrance recesses',
   'Roof and lantern shadows', 'Piazza contact shadows']);
@@ -749,7 +749,7 @@ export function createAtmosphere(scene, renderer, camera) {
     else if (mesh.material.blending === THREE.AdditiveBlending && mesh.material.isMeshBasicMaterial)
       sprites.set(mesh.material, mesh.material.opacity);
     if (['Veined marble outer piazza', 'Outer passage roof', 'Gallery roof outside the Mataf',
-        'Continuous gallery decks', 'Zone 1 • floral prayer rows', 'Zone 1 • ornamental nave chandeliers'].includes(mesh.name)) mesh.receiveShadow = true;
+        'Continuous gallery decks', 'Zone 1 • floral prayer rows', 'Zone 1 • ornamental nave chandeliers', 'Zone 1 • sheikh chairs', 'Zone 1 • oak Quran bookcases'].includes(mesh.name)) mesh.receiveShadow = true;
   });
 
   // Two broad inward cones stand in for the opposing banks of roof lamps.

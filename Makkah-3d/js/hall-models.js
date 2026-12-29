@@ -5,13 +5,14 @@ import { prepareCarpet } from './carpets.js';
 
 export async function loadHallModels(renderer) {
   const loader = new GLTFLoader();
-  const [carpet, pillar, ornament] = await Promise.all([
-    loader.loadAsync('./models/Carpet.glb'),
-    loader.loadAsync('./models/Marble-pillar.glb'),
-    loader.loadAsync('./models/Ornamental-Ceiling-and-Chandelier.glb')
-  ]);
+  // The names are case-sensitive on GitHub Pages: two pillars differ only by
+  // a capital and a hyphen.
+  const [carpet, pillar, ornament, column, lantern, chair] = await Promise.all([
+    'Carpet', 'Marble-pillar', 'Ornamental-Ceiling-and-Chandelier', 'marble_pillar', 'chandelier', 'sheikh_chair'
+  ].map(name => loader.loadAsync(`./models/${name}.glb`)));
+  for (const {scene} of [column, lantern, chair]) simplifyMaterials(scene);
   const anisotropy = renderer.capabilities.getMaxAnisotropy();
-  for (const {scene} of [carpet, pillar, ornament]) scene.traverse(mesh => {
+  for (const {scene} of [carpet, pillar, ornament, column, lantern, chair]) scene.traverse(mesh => {
     if (!mesh.isMesh) return;
     for (const value of Object.values(mesh.material)) {
       if (value?.isTexture) value.anisotropy = anisotropy;
@@ -28,11 +29,40 @@ export async function loadHallModels(renderer) {
   // racks and speakers before measuring the symmetrical stonework.
   pillar.scene.getObjectByName('05_|_Wall_fittings').removeFromParent();
   const finishes = new Set();
-  for (const root of [pillar.scene, chandelier]) root.traverse(mesh => {
+  for (const root of [pillar.scene, chandelier, column.scene, lantern.scene, chair.scene]) root.traverse(mesh => {
     if (mesh.isMesh) finishes.add(mesh.material);
   });
   for (const material of finishes) finish(material);
-  return {carpet: prepareCarpet(carpet.scene), pillar: pillar.scene, chandelier};
+  return {carpet: prepareCarpet(carpet.scene), pillar: pillar.scene, chandelier,
+    column: column.scene, lantern: lantern.scene, chair: chair.scene};
+}
+
+// These three files declare a clearcoat on every material, mostly at zero.
+// The standard material looks the same here and needs no extra programs.
+// Lit parts take the names that the lighting presets already control. Parts
+// without a texture share one metal, one stone and one glass finish and keep
+// their own colour per vertex, which more than halves the draw calls.
+const LIT = {LitGlass: 'Illuminated patterned glass', StainedGlass: 'Rosette diffuser', WarmGlow: 'Chandelier glass globe',
+  EyeAqua: 'Emerald glass', EyeGreen: 'Emerald glass', EyeLime: 'Emerald glass'};
+function simplifyMaterials(root) {
+  const shared = new Map();
+  root.traverse(mesh => {
+    if (!mesh.isMesh) return;
+    const {name, color, map, emissiveMap, normalMap, normalScale, roughness, metalness, side} = mesh.material;
+    if (map || emissiveMap || normalMap) {
+      mesh.material = new THREE.MeshStandardMaterial({name: LIT[name] ?? name, color, normalMap, normalScale, roughness, metalness, side,
+        map: emissiveMap ?? map});
+      if (emissiveMap) mesh.material.color.set(0xffffff);
+      return;
+    }
+    const kind = LIT[name] ?? (metalness > .5 ? 'Tinted metal' : 'Tinted stone');
+    if (!shared.has(kind)) shared.set(kind, new THREE.MeshStandardMaterial({name: kind, vertexColors: true, roughness, metalness, side}));
+    const {geometry} = mesh, count = geometry.attributes.position.count, rgb = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) color.toArray(rgb, i * 3);
+    geometry.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+    geometry.deleteAttribute('uv');
+    mesh.material = shared.get(kind);
+  });
 }
 
 function finish(source) {
@@ -54,7 +84,9 @@ function finish(source) {
 
 // Bake node transforms once, including the four rotations of each carved
 // face. Assembly merges by material and instances the result across bays.
-export function fitModel(root, assembly, {width, height, top} = {}) {
+// `shaft` names the plain part of a column, in metres of the source. Only
+// that part takes up the missing height, so base and capital keep their shape.
+export function fitModel(root, assembly, {width, height, top, shaft} = {}) {
   // A 40 m cluster could straddle both aisles and keep distant carvings
   // and several full-resolution carpets at the level of the nearest tile.
   assembly.clusterExtent = 15;
@@ -62,13 +94,18 @@ export function fitModel(root, assembly, {width, height, top} = {}) {
   const box = new THREE.Box3().setFromObject(root, true);
   const size = box.getSize(new THREE.Vector3()), centre = box.getCenter(new THREE.Vector3());
   const span = width ? width / size.x : 1;
-  const rise = height ? height / size.y : span;
+  const rise = height && !shaft ? height / size.y : span;
   const fit = new THREE.Matrix4().makeScale(span, rise, span);
   const y = top === undefined ? -box.min.y * rise : top - box.max.y * rise;
   fit.setPosition(-centre.x * span, y, -centre.z * span);
   root.traverse(mesh => {
     if (!mesh.isMesh) return;
     const geometry = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld).applyMatrix4(fit);
+    if (shaft) {
+      const p = geometry.attributes.position, [low, high] = shaft.map(v => v * span), extra = height - size.y * span;
+      for (let i = 0; i < p.count; i++)
+        p.setY(i, p.getY(i) + extra * THREE.MathUtils.clamp((p.getY(i) - low) / (high - low), 0, 1));
+    }
     assembly.add(mesh.material, geometry);
   });
 }

@@ -437,3 +437,22 @@ Five-second samples of the live frame loop at teleport `7` after the lighting tr
 In 39 alternating frame pairs per mode, median times including GPU readback went from 17.6 to 19.4 ms by Day, 18.5 to 20.2 ms at Sunset and 18.4 to 20.0 ms at Night. The Riwaq gallery went from 23.2 to 24.4 ms by Day. The readback serialises rendering, so those times are separate from the live FPS figures.
 
 Performance varied under load. A separate live retest gave 43.9 FPS in the hall and 35.4–38.1 FPS in the Riwaq. GPU utilisation remained at 97–100% in multiple samples after the test browser had closed. Sustained 60 FPS across the full route has not been established.
+
+## v7.2 — Varied prayer hall
+
+The brief asked for a hall that does not look copied and pasted, with six named GLB files. The rules apply to every expansion hall, not only to the view from teleport `7`. The Riwaq is unchanged.
+
+- **Carpets** — Each of the 288 blocks is now a set of separate runners, 1,740 in all. A runner is one GLB rug deep (1.24 m) and up to four rugs wide (14.4 m), with 0.55 m of marble to the next. Rugs keep the size of the model and are no longer stretched to fill a bay. Blocks stay 3 m from the walls. The carpeted area fell from 45,817 to 29,141 m². The 112 rugs beside the nave spine are full instances of the GLB. The others use its maps, as in v7.1.
+- **Pillars** — `Marble-pillar.glb` stays on the 44 nave shafts. `marble_pillar.glb` stands on 116 columns, on every second line parallel to the nave (in the King Fahd wing, every second line across it), and alternates with the older luminous columns. The model is 4.62 m high. It is scaled 1.57 times to a 2.3 m base, and only the plain shaft is lengthened to reach the arch spring at 10.02 m, so the base and carved capital keep their proportions.
+- **Chandeliers** — `Ornamental-Ceiling-and-Chandelier.glb` has a separate `Coffered_ceiling` node, which is left out. Its chandelier now hangs at all five nave positions and replaces the three older ring fittings there. `chandelier.glb` hangs in 94 side bays at 3.9 m across, by aisle, between the tiered brass fittings. Its lit parts use the existing emission tiers, so no lights or preset values were added.
+- **Chairs** — 15 copies of `sheikh_chair.glb` stand against free columns in the King Abdullah and King Fahd wings, each turned 14 degrees. Their column lines are not walkways.
+- **Bookcases** — No bookcase GLB exists in the repository. The user supplied two pictures, and `js/bookcase.js` models them: collared posts, turned finials, pierced gallery, star lattice, slatted sides and back, and 72 green and gold volumes. The size (1.32 × 0.48 × 1.98 m) is an estimate. 99 stand at columns. The low cases under the wall screens stay, because a tall case would cover the lit mashrabiya.
+- **Wall alcoves** — Compared by Day and Night and left as they were.
+- **Materials** — The three new files declare a clearcoat on every material, mostly at zero. They now use the standard material. Untextured parts share one finish and keep their colour per vertex.
+
+### v7.2 checks
+
+- Software renderer, not a real GPU. All 14 stops rendered in all three presets with no console, shader or network errors. One shadow light, automatic updates off, far plane 2500 m. Six more preset changes held the texture, geometry and program counts.
+- Every pillar, chair and bookcase starts at the slab and every aisle chandelier ends at the ceiling. No runner crosses a pillar, chair, bookcase, dispenser or cart. In v7.1 seven carts stood on carpet.
+- The spine, both nave edges, the three cross-aisles, both King Fahd aisles and all gate passages gave the same clear result as v7.1.
+- From teleport `7` by Day, the frame went from 871 to 1,071 draw calls and from 2.54 to 2.57 million triangles. **Frame rate on the GTX 1650 was not measured.**

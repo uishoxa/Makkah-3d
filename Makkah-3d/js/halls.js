@@ -5,6 +5,7 @@ import { skylightAir } from './life.js';
 import { finishInstances } from './instances.js';
 import { SHELF, RAHAL, DISPENSER, COUNTER, bounceFinishes, serviceFinishes, uplightFinishes, uplightWash,
   zamzamCounter, serviceCabinet } from './fittings.js';
+import { BOOKCASE, bookcase } from './bookcase.js';
 import { carpetRows } from './carpets.js';
 import { fitModel } from './hall-models.js';
 import { ARCH_SPRING, NAVE, buildNave } from './nave.js';
@@ -273,25 +274,6 @@ function grilleMap() {
   });
 }
 
-// Interlaced stars on an emerald ground, cut through and lit from behind.
-function filigreeMap() {
-  return canvas(512,256,(ctx,w,h)=>{
-    ctx.fillStyle='#0e5a3e';ctx.fillRect(0,0,w,h);
-    for(let i=0;i<=4;i++) {
-      ctx.save();ctx.translate(i*128,h/2);
-      polygon(ctx,16,74,0,44);ctx.fillStyle='#fff1c4';ctx.fill();stroke(ctx,'#8a5a1e',9);
-      polygon(ctx,8,34,PI/8);ctx.fillStyle='#17724f';ctx.fill();stroke(ctx,'#a8742c',7);
-      circle(ctx,0,0,10,'#fff6d8');ctx.restore();
-      for(const s of [-1,1]) {
-        ctx.save();ctx.translate(i*128+64,h/2+s*62);polygon(ctx,4,25);ctx.fillStyle='#ffe3a0';ctx.fill();
-        stroke(ctx,'#8a5a1e',7);ctx.restore();
-      }
-    }
-    ctx.fillStyle='#b98236';ctx.fillRect(0,0,w,20);ctx.fillRect(0,h-20,w,20);
-    ctx.fillStyle='#ffeab5';ctx.fillRect(0,24,w,5);ctx.fillRect(0,h-29,w,5);
-  });
-}
-
 // Occlusion where a base meets the floor: a tight dark line, then a soft
 // skirt. `foot` is a rectangle in metres, or the apothem of an octagon.
 function contactMap(width,depth,foot,strength,reach) {
@@ -350,11 +332,9 @@ function hallMaterials(base) {
     grille:standard(0xd9a24e,{map:grilleMap(),metalness:.72,roughness:.36,envMap,...flush}),
     louvre:standard(0xffffff,{name:'Louvred bronze diffuser',...surface('louvre')}),
     pierced:standard(0xffffff,{name:'Pierced bronze grille',...surface('pierced')}),
-    // Both names select a lamp tier in atmosphere.js.
-    globe:standard(0xfff6e2,{name:'Chandelier glass globe',emissive:0xffdf9e,emissiveIntensity:1.1,roughness:.16}),
-    filigree:standard(0xffffff,{name:'Pierced ring band',map:filigreeMap(),roughness:.42}),
     pierShade:decal(contactMap(3.64,3.64,[1.64,1.64],.92,1)),
-    postShade:decal(contactMap(3.3,3.3,.90,.86,.72)),
+    postShade:decal(contactMap(3.6,3.6,.90,.86,.72)),
+    aisleShade:decal(contactMap(3.6,3.6,1.10,.86,.62)),
     rimShade:decal(contactMap(12.4,12.4,4.66,.66,1.5)),
     ...serviceFinishes()
   };
@@ -409,6 +389,23 @@ function airCollar(part,m,r,y0,y1,panels,n,x=0) {
     part.drum(m.brass,r+.030,r+.030,y+(s<0?-.050:0),y+(s<0?0:.050),n,x);
     part.drum(m.bronze,r+.014,r+.014,y+(s<0?-.078:.050),y+(s<0?-.050:.078),n,x);
   }
+}
+// The slim pillar of the side aisles: the GLB up to the arch spring, then
+// the same carved octagonal pier as above the luminous capitals.
+const FOOT=1.15;
+function aislePillar(Assembly,m,model) {
+  const p=new Assembly('Zone 1 • side aisle marble pillars');
+  fitModel(model,p,{width:2*FOOT,height:ARCH_SPRING,shaft:[1,2.7]});
+  turnProfile(p,m.trim,[[.77,ARCH_SPRING-.02],[.77,16.5]],8);
+  ring(p,m.brass,.86,.70,ARCH_SPRING,.09,8);
+  for(let i=0;i<8;i++) p.panel(m.relief,.60,1.26,.718*sin(i*PI/4),10.95,.718*cos(i*PI/4),0,i*PI/4);
+  return p;
+}
+function aisleChandelier(Assembly,m,model) {
+  const p=new Assembly('Zone 1 • side aisle chandeliers');
+  fitModel(model,p,{width:3.9,top:17.02});
+  p.drum(m.brass,.16,.52,16.86,17.2,12);
+  return p;
 }
 function pillar(Assembly,m,high) {
   const p=new Assembly('Zone 1 • marble columns and luminous capitals');
@@ -790,14 +787,14 @@ function frameInlay(part,m,w,d,band,y) {
     flat(part,m.gilt,iw,g,y,0,s*(id-g)/2);flat(part,m.gilt,g,id-2*g,y,s*(iw-g)/2,0);
   }
 }
-function columnInlay(Assembly,m) {
+function columnInlay(Assembly,m,shade) {
   const p=new Assembly('Zone 1 • column floor inlays and brass vents');
   frameInlay(p,m,3.5,3.5,.16,.008);
   for(let i=0;i<4;i++) {
     const a=i*PI/2;
     p.add(m.grille,new THREE.PlaneGeometry(.92,.23).rotateX(-PI/2),1.29*sin(a),.009,1.29*cos(a),a);
   }
-  flat(p,m.postShade,3.3,3.3,.026);
+  flat(p,shade,3.6,3.6,.026);
   return p;
 }
 function aisleInlay(Assembly,m) {
@@ -959,7 +956,7 @@ export function buildExpansionHalls(api) {
   const rugs=new Assembly('Zone 1 • floral prayer rows');
   fitModel(carpet.model,rugs);
   const stats={columns:0,arches:0,courtBays:0,coffers:0,carpets:0,rings:0,chandeliers:0,pendants:0,
-    sconces:0,carts:0,shelves:0,rahals:0,dispensers:0,wallBays:0,transoms:0,counters:0,cabinets:0};
+    sconces:0,carts:0,shelves:0,rahals:0,dispensers:0,wallBays:0,transoms:0,counters:0,cabinets:0,slim:0,lanterns:0,runners:0,chairs:0,bookcases:0};
   group.userData.counts=stats;
   // One footprint: every bay under the outer roof between the perimeter
   // and the Riwaq. The Mas'a strip beyond 140 m east keeps its own module.
@@ -994,9 +991,16 @@ export function buildExpansionHalls(api) {
 
   // Emit the original detailed assemblies once. Camera movement never
   // changes their transforms, fixture counts or material assignments.
-  const nave=buildNave(api,m,{canvas,archBand,ring,rod,turnProfile,lantern,glowCross,frameInlay,visibleFaces,collar});
+  const nave=buildNave(api,m,{canvas,archBand,ring,frameInlay,visibleFaces});
   const inNave=p=>nave.at(p.dot(north),p.dot(east));
-  const post=pillar(Assembly,m,true);
+  const post=pillar(Assembly,m,true),slim=aislePillar(Assembly,m,api.hallModels.column);
+  const lanterns=aisleChandelier(Assembly,m,api.hallModels.lantern);
+  const chairs=new Assembly('Zone 1 • sheikh chairs');
+  fitModel(api.hallModels.chair,chairs);
+  // Tall cases stand at the columns. The low ones under the wall screens
+  // stay, so that they do not cover the lit mashrabiya.
+  const bookcases=new Assembly('Zone 1 • oak Quran bookcases');
+  bookcase(bookcases);
   const arches=arcade(api,m,true);
   const coffer=ceiling(Assembly,m,true);
   const hanging=pendant(Assembly,m,true);
@@ -1010,7 +1014,7 @@ export function buildExpansionHalls(api) {
   serviceCabinet(cabinets,m,.80,1.06,0,0,0);
   const counters=new Assembly('Zone 1 • Zamzam counters');
   zamzamCounter(counters,m);
-  const plinths=columnInlay(Assembly,m),borders=aisleInlay(Assembly,m);
+  const plinths=columnInlay(Assembly,m,m.postShade),slimPlinths=columnInlay(Assembly,m,m.aisleShade),borders=aisleInlay(Assembly,m);
   const footing=new Assembly('Zone 1 • stepped column footings');
   footing.box(m.granite,1.52,2.9,1.52,0,-1.55,0);
   const corners=new Assembly('Zone 1 • projecting corner piers');
@@ -1087,12 +1091,23 @@ export function buildExpansionHalls(api) {
     if(!contains(p)) return false;
     grid.set(i*512+j,p);
     const major=inNave(p);
-    columns.push({p,i,j,major});
+    // Every second line parallel to the nave carries the slim pillar.
+    // Columns on the court steps keep their long footings.
+    const aisle=!major && (wing(p)==='fahd'?i:j)%2===0 && terrace.distance(p.x,p.y)>=5;
+    columns.push({p,i,j,major,aisle});
     if(major) {
       nave.pier(p);
       dark.place(p,siteYaw,8.4,1,6.2);
       stats.columns++;
       colliders.add(p,siteYaw,4.7,3.2,0,17.2);
+      return true;
+    }
+    if(aisle) {
+      slim.place(p,siteYaw);slimPlinths.place(p,siteYaw);
+      dark.place(p,siteYaw,4.9,1,4.9);
+      stats.columns++;stats.slim++;
+      colliders.add(p,siteYaw,2*FOOT-.1,2*FOOT-.1,0,1.2);
+      colliders.add(p,siteYaw,2.05,2.05,7.4,ARCH_SPRING);
       return true;
     }
     post.place(p,siteYaw);
@@ -1107,8 +1122,17 @@ export function buildExpansionHalls(api) {
     return true;
   }
 
+  // fitModel centres the chair on its footprint. It faces local +z.
+  function chair(p,yaw) {
+    if(!inside(p,2)) return;
+    chairs.place(p,yaw);
+    dark.place(p,yaw,1.5,1,1.7);
+    colliders.add(p,yaw,.84,.96,0,1.6);
+    stats.chairs++;
+  }
+
   function structure() {
-    for(const {p,i,j,major} of columns) {
+    for(const {p,i,j,major,aisle} of columns) {
       for(const step of [512,1]) {
         const key=i*512+j;
         const q=grid.get(key+step) || grid.get(key+2*step);
@@ -1132,21 +1156,28 @@ export function buildExpansionHalls(api) {
       }
       if(clearRoutes(p,6) || terrace.distance(p.x,p.y)<5) continue;
       const slot=(((i*3+j*5)%11)+11)%11;
+      // A few free columns have a teacher's chair against the plinth, turned
+      // a little towards the rows. Its line of columns is no walkway.
+      if(slot===8 && !major && (wing(p)==='abdullah' || wing(p)==='fahd') && inside(p,6)) {
+        const side=(i+j)%2?1:-1;
+        chair(frame(p,siteYaw+(j%4?0:PI)).at(side*.22,(aisle?FOOT:.99)+.62),siteYaw+(j%4?0:PI)+side*.24);
+      }
       if(slot!==0) {
         // Keep the Zamzam carts at their original columns and furnish the
         // others. Each case backs onto the granite plinth.
         const water=slot===5;
         if(!water && slot%3!==1) continue;
-        const facing=siteYaw+(i%2?0:PI)+(major?PI/2:0), size=water?DISPENSER:SHELF;
-        const spot=frame(p,facing).at(0,major?2.38+size.depth/2:1.06);
-        (water?dispensers:shelves).push(new THREE.Matrix4().makeRotationY(facing).setPosition(spot.x,0,spot.y));
+        const facing=siteYaw+(i%2?0:PI)+(major?PI/2:0), size=water?DISPENSER:BOOKCASE;
+        const spot=frame(p,facing).at(0,major?2.38+size.depth/2:(aisle?FOOT+.03:.84)+size.depth/2);
+        if(water) dispensers.push(new THREE.Matrix4().makeRotationY(facing).setPosition(spot.x,0,spot.y));
+        else bookcases.place(spot,facing);
         dark.place(spot,facing,size.width*1.34,1,size.depth*2.2);
         colliders.add(spot,facing,size.width,size.depth,0,size.height);
-        stats[water?'dispensers':'shelves']++;
+        stats[water?'dispensers':'bookcases']++;
         continue;
       }
       const yaw=siteYaw+(i%2?0:PI)+(major?PI/2:0);
-      const center=frame(p,yaw).at(0,major?2.90:1.31);
+      const center=frame(p,yaw).at(0,major?2.90:aisle?FOOT+.41:1.31);
       const pose=new THREE.Matrix4().makeRotationY(yaw).setPosition(center.x,0,center.y);
       stations.push(pose);
       dark.place(center,yaw,3.15,1,1.54);
@@ -1272,7 +1303,7 @@ export function buildExpansionHalls(api) {
     }
   }
 
-  function fixture(p,main,passage) {
+  function fixture(p,main,passage,aisle=false) {
     if(main) {
       rings.place(p,siteYaw);
       discs.place(p,siteYaw,14,1,14);
@@ -1280,6 +1311,9 @@ export function buildExpansionHalls(api) {
     } else if(passage) {
       hanging.place(p,siteYaw);
       stats.pendants++;
+    } else if(aisle) {
+      lanterns.place(p,siteYaw);
+      stats.lanterns++;
     } else {
       tiers.place(p,siteYaw);
       stats.chandeliers++;
@@ -1295,19 +1329,24 @@ export function buildExpansionHalls(api) {
     stats.coffers++;
   }
 
+  // Each block is a set of separate runners. The marble between them, round
+  // the plinths and along every path stays bare. Rugs keep the size of the
+  // GLB, so `width` and `depth` are only the room that a block may take.
   // Rows face the court. Stands sit on the front border of the carpet, in
   // pairs beside the columns, so the centre of each block stays open.
-  function prayerBlock(p,yaw,width,depth,stands,flanking=false) {
-    if(!fits(p,yaw,width,depth,2.2)) return;
+  const STRIP=.55;
+  function prayerBlock(p,yaw,room,reach,stands,flanking=false) {
+    const pitch=tile.z+STRIP,cols=Math.floor(room/tile.x),count=Math.floor((reach+STRIP)/pitch);
+    const width=cols*tile.x,depth=count*pitch-STRIP;
+    if(!fits(p,yaw,width,depth,3)) return;
     if(terrace.distance(p.x,p.y)<max(width,depth)/2+1.5) return;
     const f=frame(p,yaw);
-    const cols=Math.round(width/tile.x),count=Math.round(depth/tile.z);
-    const w=width/2,d=depth/2;
-    rows.block(f.at(-w,-d),f.at(w,-d),f.at(w,d),f.at(-w,d),cols,count,0,flanking);
-    if(flanking) {
-      const pitch=depth/count;
-      for(let row=0;row<count;row++)
-        rugs.place(f.at(0,(row+.5)*pitch-d),yaw,width/tile.x,1,pitch/tile.z,lift);
+    const w=width/2;
+    for(let row=0;row<count;row++) {
+      const a=row*pitch-depth/2,b=a+tile.z;
+      rows.block(f.at(-w,a),f.at(w,a),f.at(w,b),f.at(-w,b),cols,1,0,flanking);
+      if(flanking) for(let i=0;i<cols;i++) rugs.place(f.at((i+.5)*tile.x-w,(a+b)/2),yaw,1,1,1,lift);
+      stats.runners++;
     }
     for(const s of [-1,1]) borders.place(f.at(0,s*(depth/2+.34)),yaw,width+1.16);
     for(const s of [-1,1]) borders.place(f.at(s*(width/2+.34),0),yaw+PI/2,depth+.2);
@@ -1366,7 +1405,12 @@ export function buildExpansionHalls(api) {
             const lamp=zone==='abdullah'?sitePoint(u,v+4.5*sign):sitePoint(u+4.5*sign,v);
             if(inside(lamp,5)) fixture(lamp,false,true);
           }
-        } else fixture(p,false,linking && zone!=='north' && (i+j)%2!==0);
+        } else {
+          // Lanterns light the aisles beside the nave and every second one
+          // after that. The tiered brass fittings hang between them.
+          const aisle=zone==='abdullah'?(abs(v)-27)%36===0:zone==='fahd' && i%2===0;
+          fixture(p,false,linking && zone!=='north' && (i+j)%2!==0,aisle);
+        }
       }
       if(byGate(7.1)) continue;
       const stands=(i+j)%2===0;
@@ -1380,9 +1424,9 @@ export function buildExpansionHalls(api) {
         // Shallow rows leave a 7 m marble cross-aisle down the middle.
         for(const s of [-1,1]) {
           const q=zone==='abdullah'?sitePoint(u+s*6.1,v+beside):sitePoint(u,v+s*6.1);
-          prayerBlock(q,yaw,beside?14.08:15.84,3.9,false);
+          prayerBlock(q,yaw,15,3.9,false);
         }
-      } else if(!axial && !clearRoutes(p,zone==='fahd'?10:9)) prayerBlock(sitePoint(u,v+beside),yaw,beside?14.08:15.84,14.3,stands);
+      } else if(!axial && !clearRoutes(p,zone==='fahd'?10:9)) prayerBlock(sitePoint(u,v+beside),yaw,15,14.3,stands);
     }
     for(const u of [99,117,135,153,171,189,207,225,243,261,279,297,315,333,351,369]) {
       const p=sitePoint(u,0);
@@ -1421,14 +1465,14 @@ export function buildExpansionHalls(api) {
   const joined=(...list)=>({matrices:list.flatMap(part=>part.matrices)});
   function finish() {
     structure();gates();wallCorners();bridgeMouths();furnish();courtLining();
-    for(const assembly of [post,arches,coffer,hanging,tiers,rings,rugs,screens,doorways,courtside,portals,lamps,
+    for(const assembly of [post,slim,lanterns,chairs,bookcases,slimPlinths,arches,coffer,hanging,tiers,rings,rugs,screens,doorways,courtside,portals,lamps,
                            recessLamps,washers,cabinets,counters,plinths,borders,footing,cornice,corners,upper,pools,stars,diffusers,dark,discs,glow,ceilingEdge,head,jamb,...nave.parts]) assembly.emit(group);
     racks(riwaq,'Riwaq • Zamzam stations','Zone 1 • four-barrel Zamzam cart',stations,group);
     racks(riwaq,'Riwaq • Quran shelves','Zone 1 • Quran shelves',shelves,group);
     racks(riwaq,'Riwaq • green mushaf rahals','Zone 1 • green mushaf rahals',greenStands,group);
     racks(riwaq,'Riwaq • burgundy mushaf rahals','Zone 1 • burgundy mushaf rahals',burgundyStands,group);
     racks(riwaq,'Riwaq • Zamzam dispensers','Zone 1 • Zamzam dispensers',dispensers,group);
-    architecture.add(group,marbleSheen(footprint,edge,joined(post,nave.piers),tiers,joined(rings,nave.heroes,nave.pendants),hanging,north,east));
+    architecture.add(group,marbleSheen(footprint,edge,joined(post,slim,nave.piers),tiers,joined(rings,nave.pendants),hanging,north,east));
     architecture.add(skylightAir({wells:nave.wells,radius:3.9,top:nave.rim,floor:.05}));
     return rows.finish(architecture);
   }
