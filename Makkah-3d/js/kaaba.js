@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { surface, micro, metal as brushedMetal, setCourtyardProbe } from './textures.js';
+import { surface, micro, metal as brushedMetal, reflection, setCourtyardProbe } from './textures.js';
 import { finishInstances } from './instances.js';
 import { stanchions, STANCHION_HEIGHT } from './fittings.js';
 import { weaveMap, hizamMap, plaqueMap, curtainMap, doorFinish, medallion,
@@ -163,25 +163,14 @@ function materials() {
   const chasedGold = new THREE.MeshPhysicalMaterial({name:'Bab al-Kaaba • chased gold',...doorFinish(),
     envMap,envMapIntensity:1.12,clearcoat:.25,clearcoatRoughness:.18});
   chasedGold.normalScale.setScalar(1.15);
-  const planished = {...surface('hammered'),normalScale:new THREE.Vector2(1.7,1.7)};
   return {
     silk, belt: brocade(hizamMap()), embroidery: brocade(plaqueMap()), sitara: brocade(curtainMap()),
     chasedGold,
     leaf: new THREE.MeshPhysicalMaterial({name:'Bab al-Kaaba • polished gold',color:0xffce70,
       ...brushedMetal(.20,.98,1.12),clearcoat:.35,clearcoatRoughness:.12}),
     gold: metal(0xedb450,.186), brass: metal(0xb97a37,.33), line: metal(0x805129,.39),
-    // Al-Itar al-Fiddi. The body is burnished, the rim keeps its hammer marks.
-    silver: new THREE.MeshPhysicalMaterial({name:'Black Stone • burnished silver',vertexColors:true,color:0xe6e8ec,...surface('hammered'),
-      normalScale:new THREE.Vector2(.85,.85),envMap,envMapIntensity:.86,roughness:.235,metalness:1,clearcoat:.55,clearcoatRoughness:.10}),
-    hammered: new THREE.MeshPhysicalMaterial({name:'Black Stone • hammered silver',vertexColors:true,color:0xe6e8ec,...planished,
-      envMap,envMapIntensity:1.05,roughness:.26,metalness:1,clearcoat:.55,clearcoatRoughness:.16}),
     polished: new THREE.MeshPhysicalMaterial({color:0xf0b84e,...brushedMetal(.20,.97,1.1),
       clearcoat:.8,clearcoatRoughness:.10}), bronze: metal(0x57351c,.39),
-    // Worn glassy by centuries of touch, in a dull bed of wax, musk and amber.
-    stone: new THREE.MeshPhysicalMaterial({name:'Al-Hajar al-Aswad',vertexColors:true,...surface('relic'),
-      normalScale:new THREE.Vector2(.8,.8),envMap,envMapIntensity:.62,clearcoat:.12,clearcoatRoughness:.26}),
-    paste: new THREE.MeshStandardMaterial({name:'Black Stone • wax and musk bed',color:0x3c2a1d,
-      normalMap:surface('relic').normalMap,normalScale:new THREE.Vector2(1.3,1.3),roughness:.85,envMap,envMapIntensity:.28}),
     // The finish of each slab is written per vertex: polished by hands on the
     // upper slope, rough in the seams and along the wet foot.
     plinth: worn(new THREE.MeshStandardMaterial({name:'Shadherwan marble',vertexColors:true,...surface('thassos'),
@@ -398,10 +387,9 @@ function pinWind(mesh, wind, pins, phase) {
 
 // The arris is a soft quarter round, as heavy silk turns a stone corner. Both
 // walls meet on its bisector, so pieces that wrap a corner line up exactly.
-// The masonry behind the Black Stone is cut back, so the silk turns there on a
-// broad curve that carries the silver housing.
-const TURN = .075;
-const turnAt=(y,stone)=>stone ? TURN+.135*(1-smooth(abs(y-STONE),.31,.59)) : TURN;
+// Around the Black Stone the turn has the wider curve of its padded band.
+const TURN = .075, SNUG = .137;
+const turnAt=(y,stone)=>stone ? TURN+(SNUG-TURN)*(1-smooth(abs(y-STONE),.50,.76)) : TURN;
 function drape(x,y,z,a,stoneSide=0) {
   const turn=turnAt(y,stoneSide*x>0), t=(abs(x)-(a-turn))/turn;
   if (t<=0) return [x,y,z];
@@ -426,7 +414,7 @@ function wallPins(x, y, halfWidth, doorX, stoneSide) {
     weight *= open;
   }
   if (doorX !== undefined) hold(doorX, DOOR.sill + 1.72, 1.36, 1.90, .025, .50);
-  if (stoneSide) hold(stoneSide * halfWidth, STONE, .30, .36, .02, .55);
+  if (stoneSide) hold(stoneSide * halfWidth, BASE, FITTED.reach, FITTED.top - BASE, .02, .55);
   return [weight, dx, dy];
 }
 
@@ -434,9 +422,23 @@ const BELT_Y = 9.75, BELT = .95, UNDER = 8.60;
 const beltPiece = i => [(i%2)*HIZAM.w/2,Math.floor(i/2)*HIZAM.h/4,HIZAM.w/2,HIZAM.h/4];
 const plaqueAtlas = {w:PLAQUES.size,h:PLAQUES.size};
 
+// Round the stone the silk is fitted without folds, inside this distance from
+// the corner and below this height.
+const FITTED = Object.freeze({reach:.90, top:1.90});
+// The edge of the opening on one wall, from the crown down to the hem, as
+// [distance from the corner along the silk, height above the Mataf].
+function opening(outline) {
+  const line=[...outline].reverse().map(([x,y])=>{
+    const turn=turnAt(STONE+y,true), t=x*Math.SQRT2/turn;
+    return [t>=1 ? x*Math.SQRT2 : turn*(1-(Math.acos(x/turn)-PI/4)/(PI/4)),STONE+y];
+  });
+  const [d,y]=line[0];
+  return [[0,y+d*.35],...line.filter(p=>p[1]>BASE),[line.at(-1)[0],BASE]];
+}
+
 // `stoneSide` and `yemeniSide` give the end of the wall, -1 or 1, where those
-// corners stand, or 0.
-function buildFace(parent,m,{width,depth,yaw,isFront=false,stoneSide=0,yemeniSide=0,hijr=false},wind,anchors) {
+// corners stand, or 0. `edge` is the opening round the Black Stone.
+function buildFace(parent,m,{width,depth,yaw,isFront=false,stoneSide=0,yemeniSide=0,hijr=false,edge},wind,anchors) {
   const g = group(parent, isFront ? 'Northeast • door wall' : 'Kiswah face',0,0,0,yaw);
   const a=width/2, z=depth/2, door=-DOOR.x;
   const cloth = group(g,'Silk and embroidery',0,0,z);
@@ -450,7 +452,7 @@ function buildFace(parent,m,{width,depth,yaw,isFront=false,stoneSide=0,yemeniSid
       const dx=max(0,abs(x-door)-1.34), dy=max(0,abs(y-DOOR.sill-1.72)-1.90);
       hold*=smooth(hypot(dx,dy),0,.45);
     }
-    if (stoneSide) hold*=smooth(hypot(x-stoneSide*a,(y-STONE)*.85),.34,.80);
+    if (stoneSide) hold*=smooth(hypot(max(0,a-stoneSide*x-FITTED.reach),max(0,y-FITTED.top)),0,.46);
     const q=x+.10*sin(y*.62+x*.9+yaw)+.05*sin(y*1.7-x*2.1);
     const near=smooth(abs(x),a-2.4,a-.3);
     const flute=.46*sin(q*5.1+yaw*3)+.27*sin(q*8.7+1.3+y*.17)+.17*sin(q*13.9-y*.23)+.10*sin(q*21.3);
@@ -460,19 +462,35 @@ function buildFace(parent,m,{width,depth,yaw,isFront=false,stoneSide=0,yemeniSid
   }
   function panel(x0,x1,y0,y1) {
     const nx=Math.ceil((x1-x0)*17);
-    patch(cloth,wind.silk.surface,nx+(x1-x0>.5?8:0),Math.ceil((y1-y0)*4)+(stoneSide&&y1-y0>8?16:0),(u,v)=>{
-      // Extra columns resolve the turn at a corner of the building, and extra
-      // rows the cut round the Black Stone.
-      const flat=x0+(x1-x0)*u, y=stoneSide&&y1-y0>8 ? (v<.36 ? mix(y0,2,v/.36) : mix(2,y1,(v-.36)/.64)) : y0+(y1-y0)*v;
+    patch(cloth,wind.silk.surface,nx+(x1-x0>.5?8:0),Math.ceil((y1-y0)*4),(u,v)=>{
+      // Extra columns resolve the turn at a corner of the building.
+      const flat=x0+(x1-x0)*u, y=y0+(y1-y0)*v;
       const d=max(0,a-abs(flat)), x=d<.24 ? Math.sign(flat)*(a-.24*(d/.24)**1.7) : flat;
       return [...drape(x,y,fold(x,y),a,stoneSide),x,y];
     });
   }
   const left=door-1.33, right=door+1.33, low=DOOR.sill-.12, high=DOOR.sill+3.62;
   if (isFront) {
-    panel(-a,left,BASE,H); panel(right,a,BASE,H);
+    panel(-a+FITTED.reach,left,BASE,H); panel(-a,-a+FITTED.reach,FITTED.top,H); panel(right,a,BASE,H);
     panel(left,right,BASE,low); panel(left,right,high,H);
+  } else if (stoneSide) {
+    panel(-a,a-FITTED.reach,BASE,H); panel(a-FITTED.reach,a,FITTED.top,H);
   } else panel(-a,a,BASE,H);
+  if (stoneSide) fitted();
+  // From the cut edge out to the straight sides of the fitted area.
+  function fitted() {
+    const run=[0];
+    edge.forEach((p,i)=>{ if (i) run.push(run[i-1]+hypot(p[0]-edge[i-1][0],p[1]-edge[i-1][1])); });
+    const inner=t=>{
+      const s=t*run.at(-1), i=max(1,run.findIndex(r=>r>=s-1e-9)), k=(s-run[i-1])/(run[i]-run[i-1]);
+      return [mix(edge[i-1][0],edge[i][0],k),mix(edge[i-1][1],edge[i][1],k)];
+    };
+    const outer=t=>t<.4 ? [FITTED.reach*t/.4,FITTED.top] : [FITTED.reach,mix(FITTED.top,BASE,(t-.4)/.6)];
+    patch(cloth,wind.silk.surface,120,14,(u,v)=>{
+      const t=stoneSide<0?u:1-u, p=inner(t), q=outer(t), x=stoneSide*(a-mix(p[0],q[0],v)), y=mix(p[1],q[1],v);
+      return [...drape(x,y,fold(x,y),a,stoneSide),x,y];
+    });
+  }
 
   // Embroidery stands proud on its cotton padding and follows every fold.
   function motif(material,region,atlas,x,y,w,h,u0=0,u1=1) {
@@ -881,108 +899,36 @@ function buildCurtain(parent,m,wind) {
   batch(fittings);
 }
 
-// Al-Hajar al-Aswad. A section is given by its distance k from the centre of
-// the housing, 1 at the rim, and its height above the curve of the silk, so
-// the silver grows out of the cloth.
-function buildStone(parent,m) {
-  const g = group(parent,'Hajar al-Aswad • silver surround',X,STONE,-Z,3*PI/4);
-  const RX=.205, RY=.275, noise=lattice(171);
-  // A beaten ovoid: broad below, drawn in at the crown, and not quite even.
-  const outline=(a,k)=>{
-    const c=cos(a), s=sin(a), uneven=1+.012*sin(2*a+.7)+.008*sin(3*a+2.1);
-    return [k*RX*uneven*c*(1-.17*s-.05*s*s)+k*.006*s, k*RY*uneven*(s+.05*(1-s*s))];
-  };
-  // Surface of the silk along the line that bisects the corner. The bowl
-  // stands 20 mm further out, clear of the cloth behind it.
-  const corner=(x,k,y=0)=>{
-    const turn=turnAt(STONE+y,true), lift=.020*(1-smooth(k,.80,.94));
-    return lift+(abs(x)<turn*Math.SQRT1_2 ? -turn*Math.SQRT2+sqrt(turn*turn-x*x) : -abs(x));
-  };
-  const on=(a,k,lift)=>{ const [x,y]=outline(a,k); return [x,y,lift+corner(x,k,y)]; };
-  function section(material,profile,columns=192,wave) {
-    const curve=new THREE.CatmullRomCurve3(profile.map(([k,h])=>new V(k,h,0)),false,'centripetal');
-    const rows=profile.length*4, points=curve.getPoints(rows), length=[0];
-    for (let i=1;i<=rows;i++) length.push(length[i-1]+hypot((points[i].x-points[i-1].x)*.25,points[i].y-points[i-1].y));
-    const mesh=patch(g,material,columns,rows,(u,v)=>{
-      const j=Math.round(v*rows), a=u*TAU, p=points[j];
-      return [...on(a,p.x,p.y+(wave?wave(a,p.x):0)),u*5,length[j]*3.4];
-    });
-    closeSeam(mesh.geometry,columns,rows);
-    if (material.vertexColors) paint(mesh,i=>patina(points[Math.floor(i/(columns+1))].x,i%(columns+1)/columns*TAU));
-    return mesh;
+// Al-Hajar al-Aswad: the silver, the stone, the bared granite and the gold
+// band of the silk, from models/Hajar-al-Aswad-Corner-scene.glb. The file puts
+// the sharp corner of the walls at x = z = 0 and the walls on z = -|x|. The
+// Kiswah of `buildFace` is cut to the middle of its padded band.
+function buildStone(parent,corner) {
+  const g = group(parent,'Hajar al-Aswad • silver surround',X,STONE,-Z,3*PI/4), finishes = new Map();
+  corner.updateWorldMatrix(true,true);
+  const meshes=[];
+  corner.traverse(node => { if (node.isMesh) meshes.push(node); });
+  for (const mesh of meshes) {
+    const from=mesh.material;
+    if (!finishes.has(from)) {
+      const metal=from.metalness>.5;
+      const color=from.color.clone();
+      if (/granite|Black Stone/.test(from.name)) color.multiplyScalar(2.1);
+      const finish=new THREE.MeshStandardMaterial({name:from.name,vertexColors:true,color,map:from.map,
+        normalMap:from.normalMap,normalScale:from.normalScale,roughness:from.roughness,roughnessMap:from.roughnessMap,
+        metalness:from.metalness,metalnessMap:metal?from.metalnessMap:null,...reflection(metal?1:.5)});
+      // The probe holds open sky and an empty sunlit floor. At arm's length
+      // the silver mirrors people, silk and shade instead: greyer and dimmer.
+      if (/^Silver/.test(from.name)) finish.onBeforeCompile=shader => {
+        shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_maps>',`
+          #include <lights_fragment_maps>
+          float seen=dot(radiance,vec3(.2126,.7152,.0722));
+          radiance=mix(vec3(seen),radiance,.32)*(.72/(1.+.85*seen));`);
+      };
+      finishes.set(from,finish);
+    }
+    put(g,mesh.geometry.applyMatrix4(mesh.matrixWorld),finishes.get(from)).name=mesh.name;
   }
-  // The bowl hides part of the sky from itself, and tarnish stays wherever a
-  // hand never reaches: in the step, beside the cords and down the scoop.
-  function paint(mesh,tone) {
-    const n=mesh.geometry.attributes.position.count, colours=new Float32Array(3*n);
-    for (let i=0;i<n;i++) { const t=tone(i); colours.set([t,t*mix(.965,1,t),t*mix(.90,1,t)],3*i); }
-    mesh.geometry.setAttribute('color',new THREE.BufferAttribute(colours,3));
-    return mesh;
-  }
-  const patina=(k,a)=>{
-    const groove=(at,width,depth)=>1-depth*exp(-(((k-at)/width)**2));
-    const smoke=.80+.32*(noise(cos(a)*3+k*9+5,sin(a)*3+k*6)-.5);
-    return clamp(smoke*mix(.20,1,smooth(k,.435,.68))*groove(.880,.018,.62)*groove(.506,.014,.40)*groove(1.066,.014,.5)*(k<.45?.8:1),.05,1);
-  };
-  const beat=(a,k)=>.0022*(noise(cos(a)*7+40,sin(a)*7+k*24)-.5)+.0011*(noise(cos(a)*19+4,sin(a)*19+k*50)-.5);
-  // Raised outer flange, beaten by hand and rolled over the edge of the silk.
-  section(m.hammered,[[1.062,-.010],[1.064,.006],[1.052,.019],[1.026,.028],[.985,.031],[.940,.029],[.905,.023],[.888,.015]],176,beat);
-  // Step, burnished swell, then a deep scoop that funnels in to the stone.
-  section(m.silver,[[.893,.015],[.880,.012],[.866,.018],[.852,.030],[.825,.043],[.780,.056],[.725,.064],[.670,.066],
-    [.618,.061],[.575,.050],[.540,.037],[.510,.026],[.485,.019]],176,(a,k)=>beat(a,k)*.45);
-  // Bevelled lip, turned down into the cavity.
-  section(m.hammered,[[.490,.018],[.482,.026],[.466,.029],[.450,.026],[.437,.018],[.428,.005],[.422,-.014],[.418,-.040]],128,(a,k)=>beat(a,k)*.6);
-  const cord=(k,h,r)=>paint(wire(g,m.silver,Array.from({length:97},(_,i)=>on(i*TAU/96,k,h)),r,144),()=>.80);
-  cord(.884,.018,.0036); cord(.494,.0215,.0030);
-  for (let i=0;i<24;i++) {
-    const [x,y,z]=on((i+.5)*TAU/24,.952,.031);
-    const nail=paint(bead(g,m.silver,.0072,x,y,z-.001),()=>.92); nail.scale.z=.6;
-  }
-
-  // The silk is cut to the oval, turned over a padded roll and stitched down
-  // with gold. Its outer edge lies flat on the wall.
-  section(m.rope,[[1.034,.004],[1.050,.015],[1.078,.0205],[1.110,.0185],[1.140,.0105],[1.160,.002],[1.168,-.008]],128);
-  const ribbon=(k,h,r,waves,sway,lift)=>wire(g,m.brass,Array.from({length:waves*8+1},(_,i)=>{
-    const t=i/(waves*8), a=t*TAU; return on(a,k+sway*cos(a*waves),h+lift*sin(a*waves)); }),r,waves*8);
-  // Two plies of laid thread along the silver, a zigzag, and an outer cord.
-  ribbon(1.066,.0205,.0024,64,.005,.0018); ribbon(1.066,.0205,.0024,64,-.005,-.0018);
-  ribbon(1.105,.0200,.0015,72,.018,0);
-  ribbon(1.139,.0125,.0021,64,.004,.0015); ribbon(1.139,.0125,.0021,64,-.004,-.0015);
-
-  // The bed: wax, musk and amber pressed in by thumb, higher at the silver.
-  const nx=120, ny=40;
-  const bed=(x,y,k)=>-.014+.0045*(noise(x*85+9,y*85)-.5)+.0020*(noise(x*230,y*230+5)-.5)+.012*smooth(k,.33,.43);
-  const paste=patch(g,m.paste,nx,ny,(u,v)=>{
-    const a=u*TAU, k=.432*(1-v), [x,y]=outline(a,k);
-    return [x,y,bed(x,y,k)+corner(x,k),x*5.5,y*5.5];
-  });
-  closeSeam(paste.geometry,nx,ny);
-
-  // Eight fragments, each a separate worn pebble: [x, y, half length, half
-  // width, turn, height]. Broken planes cut the dome, then hands round them.
-  const parts=[[-.026,.059,.0414,.0305,.45,.022],[.029,.067,.0302,.0237,-.35,.018],[.054,.020,.0213,.0350,.15,.019],[.008,.017,.0370,.0316,.65,.026],
-    [-.047,.006,.0246,.0350,-.2,.020],[-.026,-.045,.0403,.0294,.45,.023],[.032,-.038,.0336,.0316,-.5,.021],[.004,-.086,.0336,.0181,.12,.016]];
-  parts.forEach(([px,py,rx,ry,turn,height],n)=>{
-    const random=randomSource(2203+n*97), hue=random(), around=72, up=26, colours=[], c=cos(turn), s=sin(turn);
-    const planes=Array.from({length:7},()=>{ const a=random()*TAU, tilt=.25+.75*random(); return [cos(a)*tilt,sin(a)*tilt,.80+.42*random()]; });
-    const reach=a=>.95+.055*cos(a*(3+n%2)+n*1.9)+.022*cos(a*5+n)+.13*(noise(cos(a)*1.6+n*7,sin(a)*1.6+n*3)-.5);
-    const pebble=patch(g,m.stone,around,up,(u,v)=>{
-      const a=u*TAU, d=(1-v)**.80, q=d*reach(a), p=[q*cos(a),q*sin(a)];
-      let dome=sqrt(max(0,1-d**2.7));
-      // Smooth minimum of the dome and its chipped planes.
-      for (const [i,j,o] of planes) { const f=o-i*p[0]-j*p[1], e=max(0,.10-abs(dome-f))/.10; dome=min(dome,f)-e*e*.025; }
-      const x=px+rx*p[0]*c-ry*p[1]*s, y=py+rx*p[0]*s+ry*p[1]*c;
-      const rough=.0022*(noise(x*95+n*11,y*95)-.5)+.0010*(noise(x*260,y*260+n)-.5);
-      // The rim runs on down into the paste, so no edge can float.
-      const lift=bed(x,y,0)-.006*smooth(d,.90,1)+dome*height*.92+rough*(1-d*d);
-      const shade=(.50+.50*smooth(dome,.02,.55))*(.86+.28*hue);
-      colours.push(shade,shade*(.96+.05*hue),shade);
-      return [x,y,lift+corner(x,.2),x*5.5+n*.37,y*5.5+n*.61];
-    });
-    closeSeam(pebble.geometry,around,up);
-    pebble.geometry.setAttribute('color',new THREE.Float32BufferAttribute(colours,3));
-  });
-  batch(g);
 }
 
 function buildRoof(parent,m) {
@@ -1388,7 +1334,7 @@ function collisionModel(root) {
   return { volume:root, height:H, contains, constrain };
 }
 
-export function buildKaaba(scene) {
+export function buildKaaba(scene, corner) {
   const m=materials();
   const time = { value: 0 };
   const wallWind = {
@@ -1399,13 +1345,15 @@ export function buildKaaba(scene) {
   const curtainWind = windMaterial(m.sitara, time, true);
   const root=group(scene,'Kaaba precinct',0,0,0,KAABA.yaw), anchors=[];
   const kaaba=group(root,'Kaaba');
-  buildFace(kaaba,m,{width:2*X,depth:2*Z,yaw:PI,isFront:true,stoneSide:-1},wallWind,anchors);
-  buildFace(kaaba,m,{width:2*Z,depth:2*X,yaw:PI/2,stoneSide:1,yemeniSide:-1},wallWind,anchors);
+  let outline;
+  corner.traverse(node => { outline ??= node.userData.outline; });
+  buildFace(kaaba,m,{width:2*X,depth:2*Z,yaw:PI,isFront:true,stoneSide:-1,edge:opening(outline.right)},wallWind,anchors);
+  buildFace(kaaba,m,{width:2*Z,depth:2*X,yaw:PI/2,stoneSide:1,yemeniSide:-1,edge:opening(outline.left)},wallWind,anchors);
   buildFace(kaaba,m,{width:2*X,depth:2*Z,yaw:0,yemeniSide:1},wallWind,anchors);
   buildFace(kaaba,m,{width:2*Z,depth:2*X,yaw:-PI/2,hijr:true},wallWind,anchors);
   buildAnchors(kaaba,m,anchors);
   buildDoor(kaaba,m,curtainWind);
-  buildStone(kaaba,m);
+  buildStone(kaaba,corner);
   buildRoof(kaaba,m);
   buildSpout(kaaba,m);
   buildHijr(root,m);

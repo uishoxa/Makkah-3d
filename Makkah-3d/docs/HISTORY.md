@@ -467,3 +467,22 @@ The [front view](Hajar-al-Aswad.jpg) and [oblique view](Hajar-al-Aswad-detail.jp
 - The units are metres with +Y up and +Z facing out of the corner. The origin is on the opening axis. The estimated 0.55 m height of the silver follows the project scale. The depth, concealed parts and exact stone relief are interpretations of the photographs. The corner is a cropped section.
 - Both binaries passed the Khronos glTF validator with zero errors, warnings or informational messages. The mesh audit found no zero-area faces or faces opposed to their averaged vertex normals. All insert positions match between the files. Both files loaded in the bundled Three.js viewer library without console errors under three lighting conditions.
 - The unchanged app also rendered all 14 stops in Day, Sunset and Night with no console errors. The compiler emitted existing shader warnings. Six extra lighting changes held at 1,485 geometries, 213 textures and 241 programs, with one shadow caster, automatic shadow updates off and the far plane at 2,500 m.
+
+## v7.3 — Black Stone corner, mushafs and study circles
+
+- **Black Stone** — The supplied `Hajar-al-Aswad-Corner.glb` replaces the old `buildStone` housing. `tools/black-stone-corner.mjs` makes `Hajar-al-Aswad-Corner-scene.glb` from it, with 158,622 triangles instead of 730,694 and 12.1 MB instead of 38.4 MB. The silver and stone keep their full maps.
+  - The source is turned 2.4 degrees from square. The script fits a line to each silk face and moves the model so that both faces meet the walls.
+  - The source is cropped above the Shadherwan. The script mirrors the band and granite at the widest point of the arch, so the opening continues down to the hem. **This lower part is an interpretation.**
+  - The model's own silk patch, its cord and its marble block are left out. The scene's Kiswah is cut to the middle of the padded gold band instead, so the weave runs on without a seam, and the Shadherwan is unchanged. The outline is stored in the `extras` of the scene file.
+  - The silk within 0.90 m of the corner, up to 1.90 m, hangs without folds and does not move in the wind.
+  - The sky probe holds only open sky and a sunlit floor, which turned the silver blue and white. Its reflections are now greyer and dimmer. The granite and stone colours are 2.1 times brighter than in the file.
+- **Mushafs** — `js/mushaf.js` fills the tall bookcases and the low shelves of the halls and the Riwaq with copies of `quran_3d_free.glb` (144 triangles). The volumes are 1.4 times thicker than the model. Its spine is plain black, so the border of its own cover is repeated along it. Two volumes per tier stand cover-out. The open mushafs on the reading stands are unchanged.
+- **Carpets** — Rows are joined inside every block, and neighbouring blocks along a line of columns are joined into one carpet. The 1,740 runners became 84 joined carpets and 48 separate runners. Marble stays on the column lines, spine, cross-aisles, plinths, doorways and wall paths. The strips beside the cross-aisles have two rows, because three touch the marble pillar bases.
+- **Study circles** — Eight bays (`STUDY` in `js/halls.js`) keep separate runners. A sheikh's chair stands on its own rug at the front, facing five rows that widen from two rugs to four, with six reading stands on the first two. These are the only chairs in the halls.
+
+### v7.3 checks
+
+- Software renderer, not a real GPU. All 14 stops rendered in all three presets with no console, shader or network errors. One shadow light, automatic updates off, far plane 2500 m. Six more preset changes held at 219 textures, 1,461 geometries and 242 programs.
+- No carpet crosses a pillar, bookcase, dispenser or cart. The hall routes, gate passages, tawaf, Hijr and Maqam routes gave the same result as v7.2.
+- The three landmark exports completed. The Kaaba precinct is now 152 MB.
+- From teleport `7` by Day the frame has 1,116 draw calls and 2.85 million triangles, against 1,071 and 2.57 million in v7.2. **Frame rate on the GTX 1650 was not measured.**

@@ -4,7 +4,7 @@ import { buildWorld } from './world.js';
 import { buildKaaba } from './kaaba.js';
 import { buildRiwaq } from './riwaq.js';
 import { buildMinarets } from './minarets.js';
-import { loadHallModels } from './hall-models.js';
+import { loadModels } from './hall-models.js';
 import { buildMasa } from './masa.js';
 import { buildSkyline } from './skyline.js';
 import { createAtmosphere, daylight } from './atmosphere.js';
@@ -41,15 +41,15 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 camera.layers.enable(2);
 const sunDirection = daylight.clone();
 const world = buildWorld(scene, renderer);
-const kaaba = buildKaaba(scene);
 // Keep the source scenes local to setup. Only the batched geometry and
 // shared finishes need to survive once the hall and galleries are built.
 async function buildGalleries() {
-  const models = await loadHallModels(renderer);
-  const riwaq = buildRiwaq(scene, models.carpet);
-  return {riwaq, exterior: buildMinarets(scene, world, riwaq, sunDirection, models)};
+  const models = await loadModels(renderer);
+  const kaaba = buildKaaba(scene, models.corner);
+  const riwaq = buildRiwaq(scene, models);
+  return {kaaba, riwaq, exterior: buildMinarets(scene, world, riwaq, sunDirection, models)};
 }
-const {riwaq, exterior} = await buildGalleries();
+const {kaaba, riwaq, exterior} = await buildGalleries();
 export { exterior };
 export const masa = buildMasa(scene, world, riwaq, exterior);
 export const skyline = buildSkyline(scene, exterior, sunDirection);
@@ -98,7 +98,7 @@ exterior.root.traverse(object => {
   if (object.isInstancedMesh && exteriorTrim.has(object.name)) object.layers.set(trimLayer);
 });
 scene.add(controls.planCamera);
-// All six models are in place before the initial preset requests its one shadow capture.
+// All models are in place before the initial preset requests its one shadow capture.
 export const atmosphere = createAtmosphere(scene, renderer, camera);
 atmosphere.mirrors.push(masa.mirror);
 shareFinishSamples(scene);

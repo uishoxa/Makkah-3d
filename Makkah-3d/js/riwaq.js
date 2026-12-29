@@ -1155,7 +1155,7 @@ function bayPanels(name, material) {
   return {add,finish};
 }
 
-function galleryInterior(root,m,colliders,carpet) {
+function galleryInterior(root,m,colliders,{carpet,mushaf}) {
   Object.assign(m,interiorFinishes(),woodFinishes());
   coolerFinishes(m);
   const ceiling=bayPanels('Octagonal plaster coffers',m.coffer);
@@ -1167,7 +1167,7 @@ function galleryInterior(root,m,colliders,carpet) {
   const green=new Template('Riwaq • green mushaf rahals');
   const burgundy=new Template('Riwaq • burgundy mushaf rahals');
   const dispensers=new Template('Riwaq • Zamzam dispensers');
-  quranShelf(shelves,m);
+  quranShelf(shelves,m,mushaf);
   rahal(green,m);
   rahal(burgundy,m,true);
   zamzamDispenser(dispensers,m);
@@ -1332,7 +1332,7 @@ function galleryInterior(root,m,colliders,carpet) {
   return {soffit,furnish,direct,finish};
 }
 
-export function buildRiwaq(scene,carpet) {
+export function buildRiwaq(scene,models) {
   const bays=layout(scene);
   const root=new THREE.Group();
   root.name='Riwaq';
@@ -1343,7 +1343,7 @@ export function buildRiwaq(scene,carpet) {
   Object.assign(polished,reflection(.21));
   const floor=decks(root,polished);
   const colliders=colliderIndex();
-  const interior=galleryInterior(root,m,colliders,carpet);
+  const interior=galleryInterior(root,m,colliders,models);
 
   const uplights=new Template('Riwaq • '+UPLIGHTS);
   uplight(uplights);

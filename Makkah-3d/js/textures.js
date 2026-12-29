@@ -392,43 +392,6 @@ export function micro(kind) {
   return cache.get(key);
 }
 
-// Planished silver: shallow round hammer marks that overlap at random.
-function hammered() {
-  const n=1024, cells=26, random=seeded(2903), h=new Float32Array(n*n), orm=pixels(n), rgb=pixels(n);
-  const spots=Array.from({length:cells*cells},()=>[random(),random(),.75+.5*random()]);
-  for(let y=0,k=0;y<n;y++) for(let x=0;x<n;x++,k++) {
-    const u=x/n*cells, v=y/n*cells, i=Math.floor(u), j=Math.floor(v), grain=random()-.5;
-    let best=9;
-    for(let b=-1;b<2;b++) for(let a=-1;a<2;a++) {
-      const [p,q,s]=spots[((j+b+cells)%cells)*cells+(i+a+cells)%cells];
-      best=Math.min(best,s*((i+a+p-u)**2+(j+b+q-v)**2));
-    }
-    h[k]=.5*Math.min(1,best)+.006*grain;
-    const tone=236+14*Math.min(1,best)+6*grain;
-    rgb.set([tone,tone,tone+3,255],4*k);
-    orm.set([255,255*(.80+.16*Math.min(1,best)+.05*grain),255*.99,255],4*k);
-  }
-  return layers('hammered',image('hammered',rgb,n,true),h,orm,2.2,true,true);
-}
-
-// The mineral of the Black Stone: reddish black, clouded with brown and
-// crossed by thin amber veins. Hands have polished the high ground.
-function relic() {
-  const n=1024, noise=field(6143), random=seeded(977), h=new Float32Array(n*n), orm=pixels(n), rgb=pixels(n);
-  for(let y=0,k=0;y<n;y++) for(let x=0;x<n;x++,k++) {
-    const u=x/n, v=y/n, grain=random()-.5, cloud=noise(u,v,6), warp=.05*cloud+.012*noise(u,v,31);
-    const line=(noise(u+warp,v-warp,9)-.5)+.22*(noise(u,v,47)-.5), vein=clamp(1.15-Math.abs(line)*46)*clamp((noise(u,v,7)-.36)*4);
-    const fleck=clamp((noise(u,v,97)-.80)*9), pit=clamp((noise(u,v,71)-.76)*7), body=clamp(.5+1.5*(noise(u+.03*cloud,v,14)-.5));
-    h[k]=.55*noise(u,v,19)+.17*noise(u,v,53)-.30*pit-.10*vein+.014*grain;
-    const amber=clamp(vein+.7*fleck);
-    const low=[60+52*body,30+20*body,23+13*body], high=[214,142,64];
-    for(let c=0;c<3;c++) rgb[4*k+c]=(low[c]+(high[c]-low[c])*amber)*(1-.45*pit)+9*grain;
-    rgb[4*k+3]=255;
-    orm.set([255*(1-.5*pit),255*clamp(.22+.15*noise(u,v,11)+.03*vein+.02*grain+.22*pit),0,255],4*k);
-  }
-  return layers('relic',image('relic',rgb,n,true),h,orm,2.2);
-}
-
 // Warm white marble with soft grey drifts and a few fine golden veins. The
 // roughness is relative: the slabs carry their own finish per vertex.
 function thassos() {
@@ -550,8 +513,8 @@ function slab() {
 export function surface(kind, artwork) {
   const key=artwork||kind;
   if (!cache.has(key)) cache.set(key, artwork ? cloth(kind,artwork) : kind==='slab' ? slab() :
-    kind==='louvre' || kind==='pierced' ? airGrille(kind) : kind==='hammered' ? hammered() :
-    kind==='relic' ? relic() : kind==='thassos' ? thassos() : stone(kind));
+    kind==='louvre' || kind==='pierced' ? airGrille(kind) :
+    kind==='thassos' ? thassos() : stone(kind));
   return cache.get(key);
 }
 export function metal(roughness=.28, metalness=.93, intensity=.95) {

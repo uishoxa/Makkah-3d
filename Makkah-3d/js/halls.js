@@ -956,7 +956,7 @@ export function buildExpansionHalls(api) {
   const rugs=new Assembly('Zone 1 • floral prayer rows');
   fitModel(carpet.model,rugs);
   const stats={columns:0,arches:0,courtBays:0,coffers:0,carpets:0,rings:0,chandeliers:0,pendants:0,
-    sconces:0,carts:0,shelves:0,rahals:0,dispensers:0,wallBays:0,transoms:0,counters:0,cabinets:0,slim:0,lanterns:0,runners:0,chairs:0,bookcases:0};
+    sconces:0,carts:0,shelves:0,rahals:0,dispensers:0,wallBays:0,transoms:0,counters:0,cabinets:0,slim:0,lanterns:0,runners:0,circles:0,chairs:0,bookcases:0};
   group.userData.counts=stats;
   // One footprint: every bay under the outer roof between the perimeter
   // and the Riwaq. The Mas'a strip beyond 140 m east keeps its own module.
@@ -1000,7 +1000,7 @@ export function buildExpansionHalls(api) {
   // Tall cases stand at the columns. The low ones under the wall screens
   // stay, so that they do not cover the lit mashrabiya.
   const bookcases=new Assembly('Zone 1 • oak Quran bookcases');
-  bookcase(bookcases);
+  bookcase(bookcases,api.hallModels.mushaf);
   const arches=arcade(api,m,true);
   const coffer=ceiling(Assembly,m,true);
   const hanging=pendant(Assembly,m,true);
@@ -1124,10 +1124,8 @@ export function buildExpansionHalls(api) {
 
   // fitModel centres the chair on its footprint. It faces local +z.
   function chair(p,yaw) {
-    if(!inside(p,2)) return;
-    chairs.place(p,yaw);
-    dark.place(p,yaw,1.5,1,1.7);
-    colliders.add(p,yaw,.84,.96,0,1.6);
+    chairs.place(p,yaw,1,1,1,height);
+    colliders.add(p,yaw,.84,.96,height,height+1.6);
     stats.chairs++;
   }
 
@@ -1156,12 +1154,6 @@ export function buildExpansionHalls(api) {
       }
       if(clearRoutes(p,6) || terrace.distance(p.x,p.y)<5) continue;
       const slot=(((i*3+j*5)%11)+11)%11;
-      // A few free columns have a teacher's chair against the plinth, turned
-      // a little towards the rows. Its line of columns is no walkway.
-      if(slot===8 && !major && (wing(p)==='abdullah' || wing(p)==='fahd') && inside(p,6)) {
-        const side=(i+j)%2?1:-1;
-        chair(frame(p,siteYaw+(j%4?0:PI)).at(side*.22,(aisle?FOOT:.99)+.62),siteYaw+(j%4?0:PI)+side*.24);
-      }
       if(slot!==0) {
         // Keep the Zamzam carts at their original columns and furnish the
         // others. Each case backs onto the granite plinth.
@@ -1329,35 +1321,85 @@ export function buildExpansionHalls(api) {
     stats.coffers++;
   }
 
-  // Each block is a set of separate runners. The marble between them, round
-  // the plinths and along every path stays bare. Rugs keep the size of the
-  // GLB, so `width` and `depth` are only the room that a block may take.
-  // Rows face the court. Stands sit on the front border of the carpet, in
+  // Prayer carpets lie joined, row against row. Blocks that stand side by side
+  // in neighbouring bays are joined too, so one carpet runs on past several
+  // columns. The marble stays bare along the column lines between the rows and
+  // on every path. `room` and `reach` are the width and depth that a block may
+  // take. Rows face the court. Stands sit on the front border of the carpet, in
   // pairs beside the columns, so the centre of each block stays open.
-  const STRIP=.55;
+  const blocks=[];
   function prayerBlock(p,yaw,room,reach,stands,flanking=false) {
-    const pitch=tile.z+STRIP,cols=Math.floor(room/tile.x),count=Math.floor((reach+STRIP)/pitch);
-    const width=cols*tile.x,depth=count*pitch-STRIP;
+    const width=Math.floor(room/tile.x)*tile.x,count=Math.floor(reach/tile.z),depth=count*tile.z;
     if(!fits(p,yaw,width,depth,3)) return;
     if(terrace.distance(p.x,p.y)<max(width,depth)/2+1.5) return;
-    const f=frame(p,yaw);
-    const w=width/2;
-    for(let row=0;row<count;row++) {
-      const a=row*pitch-depth/2,b=a+tile.z;
-      rows.block(f.at(-w,a),f.at(w,a),f.at(w,b),f.at(-w,b),cols,1,0,flanking);
-      if(flanking) for(let i=0;i<cols;i++) rugs.place(f.at((i+.5)*tile.x-w,(a+b)/2),yaw,1,1,1,lift);
+    blocks.push({p,yaw,width,depth,count,stands,flanking,wing:wing(p)});
+  }
+  function stand(spot,yaw,burgundy) {
+    (burgundy?burgundyStands:greenStands).push(new THREE.Matrix4().makeRotationY(yaw).setPosition(spot.x,height,spot.y));
+    colliders.add(spot,yaw,RAHAL.width,RAHAL.depth,height,height+RAHAL.height);
+    stats.rahals++;
+  }
+  // A study circle: the only place where the carpets lie apart. The sheikh's
+  // chair stands on a rug of its own at the front of the bay, with its back to
+  // the court. The students face it, on short rows that widen with distance.
+  const STRIP=.55,CIRCLE=[2,3,3,4,4];
+  // Bay centres as [north, east], in full bays far apart.
+  const STUDY=[[225,-28],[297,28],[243,45],[315,-63],[261,-135],[189,-189],[-153,-153],[-63,-189]];
+  function studyCircle({p,yaw}) {
+    const f=frame(p,yaw),seat=-5.75;
+    const rug=(cols,z)=>{
+      const w=cols*tile.x/2,d=tile.z/2;
+      rows.block(f.at(-w,z-d),f.at(w,z-d),f.at(w,z+d),f.at(-w,z+d),cols,1);
       stats.runners++;
-    }
-    for(const s of [-1,1]) borders.place(f.at(0,s*(depth/2+.34)),yaw,width+1.16);
-    for(const s of [-1,1]) borders.place(f.at(s*(width/2+.34),0),yaw+PI/2,depth+.2);
+    };
+    rug(1,seat);
+    chair(f.at(0,seat),yaw);
+    CIRCLE.forEach((cols,row)=>rug(cols,seat+3.1+row*(tile.z+STRIP)));
+    // Open mushafs in front of the first two rows of students.
+    [[-2.6,0],[-1.1,0],[1.1,0],[2.6,0],[-4.1,1],[4.1,1]].forEach(([x,row],k)=>
+      stand(f.at(x,seat+3.1+row*(tile.z+STRIP)-.36),yaw,k%2));
     stats.carpets++;
-    if(!stands) return;
-    [-1,1].forEach(side=>[.55,1.45].forEach((gap,k)=>{
-      const spot=f.at(side*(width/2-gap),-depth/2+.36);
-      (k?burgundyStands:greenStands).push(new THREE.Matrix4().makeRotationY(yaw).setPosition(spot.x,height,spot.y));
-      colliders.add(spot,yaw,RAHAL.width,RAHAL.depth,height,height+RAHAL.height);
-      stats.rahals++;
-    }));
+  }
+  function layCarpets() {
+    const local=(a,b)=>{const d=b.p.clone().sub(a.p),f=frame(new THREE.Vector2(),a.yaw),x=f.at(1,0),z=f.at(0,1);return [d.dot(x),d.dot(z)];};
+    const circles=blocks.filter(({p})=>STUDY.some(([u,v])=>abs(p.dot(north)-u)<2 && abs(p.dot(east)-v)<2));
+    circles.forEach(studyCircle);
+    stats.circles=circles.length;
+    const open=new Set(blocks.filter(b=>!circles.includes(b)));
+    while(open.size) {
+      const [first]=open,run=[first];
+      open.delete(first);
+      for(const side of [-1,1]) for(let end=first,next;;end=next) {
+        next=[...open].find(b=>{
+          if(b.yaw!==end.yaw || b.count!==end.count || b.wing!==end.wing || b.flanking || end.flanking) return false;
+          const [x,z]=local(end,b);
+          return x*side>16 && x*side<20 && abs(z)<.05;
+        });
+        if(!next) break;
+        open.delete(next);
+        side<0?run.unshift(next):run.push(next);
+      }
+      layRun(run,local);
+    }
+  }
+  function layRun(run,local) {
+    const {yaw,depth,count,flanking}=run[0],f=frame(run[0].p,yaw);
+    const start=-run[0].width/2,end=local(run[0],run.at(-1))[0]+run.at(-1).width/2;
+    const cols=Math.round((end-start)/tile.x);
+    rows.block(f.at(start,-depth/2),f.at(end,-depth/2),f.at(end,depth/2),f.at(start,depth/2),cols,count,0,flanking);
+    if(flanking) for(let row=0;row<count;row++) for(let i=0;i<cols;i++)
+      rugs.place(f.at((i+.5)*tile.x+start,(row+.5)*tile.z-depth/2),yaw,1,1,1,lift);
+    for(const s of [-1,1]) {
+      borders.place(f.at((start+end)/2,s*(depth/2+.34)),yaw,end-start+1.16);
+      borders.place(f.at((s<0?start:end)+s*.34,0),yaw+PI/2,depth+.2);
+    }
+    stats.runners++;
+    for(const b of run) {
+      stats.carpets++;
+      if(!b.stands) continue;
+      const g=frame(b.p,yaw);
+      for(const side of [-1,1]) [.55,1.45].forEach((gap,k)=>stand(g.at(side*(b.width/2-gap),-depth/2+.36),yaw,k));
+    }
   }
 
   const facing={abdullah:PI/2,north:PI/2,fahd:PI,west:PI,south:-PI/2,east:0};
@@ -1424,7 +1466,7 @@ export function buildExpansionHalls(api) {
         // Shallow rows leave a 7 m marble cross-aisle down the middle.
         for(const s of [-1,1]) {
           const q=zone==='abdullah'?sitePoint(u+s*6.1,v+beside):sitePoint(u,v+s*6.1);
-          prayerBlock(q,yaw,15,3.9,false);
+          prayerBlock(q,yaw,15,2.6,false);
         }
       } else if(!axial && !clearRoutes(p,zone==='fahd'?10:9)) prayerBlock(sitePoint(u,v+beside),yaw,15,14.3,stands);
     }
@@ -1464,7 +1506,7 @@ export function buildExpansionHalls(api) {
 
   const joined=(...list)=>({matrices:list.flatMap(part=>part.matrices)});
   function finish() {
-    structure();gates();wallCorners();bridgeMouths();furnish();courtLining();
+    structure();gates();wallCorners();bridgeMouths();furnish();layCarpets();courtLining();
     for(const assembly of [post,slim,lanterns,chairs,bookcases,slimPlinths,arches,coffer,hanging,tiers,rings,rugs,screens,doorways,courtside,portals,lamps,
                            recessLamps,washers,cabinets,counters,plinths,borders,footing,cornice,corners,upper,pools,stars,diffusers,dark,discs,glow,ceilingEdge,head,jamb,...nave.parts]) assembly.emit(group);
     racks(riwaq,'Riwaq • Zamzam stations','Zone 1 • four-barrel Zamzam cart',stations,group);

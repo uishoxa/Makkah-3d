@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { configure, metal, relief } from './textures.js';
+import { shelve } from './mushaf.js';
 import { finishInstances } from './instances.js';
 
 // Small furnishings shared by the galleries, prayer halls, gates and podium.
@@ -66,8 +67,8 @@ function carved(part, m, w, h, x, y, z, yaw=0) {
   part.add(m.carvedWood,geometry.rotateY(yaw),x,y,z);
 }
 
-// A low two-tier bookcase. Spines alternate in short runs of each binding.
-export function quranShelf(part, m) {
+// A low two-tier bookcase, filled with mushafs.
+export function quranShelf(part, m, mushaf) {
   const w=SHELF.width, d=.34;
   plank(part,m,WALNUT,w,.07,d-.03,0,.035,0);
   plank(part,m,WALNUT,w,.82,.018,0,.45,-d/2+.009);
@@ -80,17 +81,8 @@ export function quranShelf(part, m) {
     plank(part,m,OAK,.062,.09,.062,side*(w/2-.031),.925,-d/2+.031);
   }
   carved(part,m,w-.12,.062,0,.0855,d/2-.009);
-  for (const [tier,base] of [.144,.499].entries()) {
-    for (let i=0;i<23;i++) {
-      const x=(i-11)*.0692;
-      const h=.246+.017*((i*7+tier*3)%4), burgundy=(Math.floor(i/4)+tier)%2===1;
-      const z=.062-.006*((i*5)%3), y=base+h/2;
-      plank(part,m,burgundy?BURGUNDY:GREEN,.0615,h,.175,x,y,z);
-      const pages=new THREE.PlaneGeometry(.047,.155).rotateX(-PI/2);
-      part.add(m.wood,tinted(pages,PAGE),x,base+h+.0012,z-.004);
-      for (const t of [.17,.79]) part.add(m.wood,tinted(new THREE.PlaneGeometry(.0615,.010),GILT),x,base+h*t,z+.0889);
-    }
-  }
+  for (const [tier,base] of [.144,.499].entries())
+    shelve(part,mushaf,{width:w-.10,base:base+.001,front:.150,scale:1.12,tier:tier+1});
 }
 
 // Interlocked boards form the folding X. The reader sits on +Z, so the

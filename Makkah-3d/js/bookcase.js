@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { configure, reflection } from './textures.js';
+import { shelve } from './mushaf.js';
 
 // The tall slatted bookcase of the prayer halls, modelled on two pictures
 // from the user: collared oak posts with turned finials, a pierced gallery,
-// a star lattice at the foot and four tiers of green mushafs. The picture
+// a star lattice at the foot and four tiers of mushafs. The picture
 // gives no size, so the 1.3 m width and 1.98 m height are estimates.
 // The origin is at floor level and +Z is the side with the spines.
 export const BOOKCASE = Object.freeze({width: 1.32, depth: .48, height: 1.98});
@@ -67,56 +68,11 @@ function openwork(ctx, w, h) {
   ctx.restore();
 }
 
-// Eight spines, then the page block seen from above or behind, then cloth.
-const SPINES = 8, CELL = 112;
-function bindings(ctx, w, h) {
-  for (let i = 0; i < SPINES; i++) {
-    const x = i * CELL, mid = x + CELL / 2, rich = i % 3 === 1;
-    const shade = ctx.createLinearGradient(x, 0, x + CELL, 0);
-    shade.addColorStop(0, '#06251a'); shade.addColorStop(.3, '#14563a'); shade.addColorStop(.75, '#0f4630'); shade.addColorStop(1, '#051f15');
-    ctx.fillStyle = shade; ctx.fillRect(x, 0, CELL, h);
-    ctx.strokeStyle = ctx.fillStyle = '#d3ab50';
-    for (const y of [16, h - 82]) {
-      ctx.lineWidth = 3; ctx.strokeRect(x + 11, y, CELL - 22, 66);
-      for (let k = 0; k < 4; k++) for (let j = 0; j < 2; j++) {
-        const px = x + 26 + k * 20, py = y + 19 + j * 28;
-        ctx.beginPath();
-        for (let q = 0; q <= 8; q++) { const a = q * PI / 4, r = q % 2 ? 4 : 10; ctx.lineTo(px + r * sin(a), py + r * cos(a)); }
-        ctx.fill();
-      }
-    }
-    for (const y of [92, 100, h - 100, h - 92]) ctx.fillRect(x + 9, y, CELL - 18, 3);
-    // A pointed medallion with a smaller pendant above and below.
-    const tall = rich ? 104 : 82;
-    const lobe = (cy, r, l, fill) => {
-      ctx.beginPath();
-      for (let k = 0; k <= 48; k++) {
-        const a = k * PI / 24, s = 1 + .11 * cos(8 * a);
-        ctx.lineTo(mid + r * s * sin(a), cy + l * s * cos(a));
-      }
-      fill ? ctx.fill() : ctx.stroke();
-    };
-    ctx.lineWidth = 4; lobe(h / 2, 38, tall, false);
-    ctx.lineWidth = 2; lobe(h / 2, 30, tall * .8, false);
-    lobe(h / 2, 21, tall * .5, true);
-    ctx.fillStyle = '#0f4630'; lobe(h / 2, 11, 17, true);
-    ctx.fillStyle = '#d3ab50'; lobe(h / 2, 5, 8, true);
-    for (const s of [-1, 1]) { lobe(h / 2 + s * (tall + 17), 8, 13, true); lobe(h / 2 + s * tall * .65, 9, 9, true); }
-  }
-  const x = SPINES * CELL;
-  ctx.fillStyle = '#0c3d2a'; ctx.fillRect(x, 0, w - x, h);
-  ctx.fillStyle = '#e6d6ae'; ctx.fillRect(x + 8, 0, 48, h);
-  ctx.fillStyle = 'rgba(150,122,74,.4)';
-  for (let k = 0; k < 8; k++) ctx.fillRect(x + 11 + k * 6, 0, 1.5, h);
-}
-
-export function bookcase(part) {
+export function bookcase(part, mushaf) {
   const map = drawing(512, 256, grain, 'Oak grain');
   const wood = new THREE.MeshStandardMaterial({name: 'Oiled oak', map, vertexColors: true, roughness: .52, ...reflection(.35)});
   const lattice = new THREE.MeshStandardMaterial({name: 'Pierced oak', map: drawing(512, 256, openwork, 'Pierced oak'),
     alphaTest: .5, side: THREE.DoubleSide, roughness: .58, ...reflection(.3)});
-  const art = drawing(1024, 512, bindings, 'Green mushaf bindings');
-  const books = new THREE.MeshStandardMaterial({name: 'Green mushaf bindings', map: art, roughness: .55, ...reflection(.3)});
   const W = BOOKCASE.width - .05, D = BOOKCASE.depth - .05, px = W / 2 - POST / 2, pz = D / 2 - POST / 2;
 
   function tint(g, color) {
@@ -176,21 +132,6 @@ export function bookcase(part) {
     pierced(side, low, high, half, s * px, 0, PI / 2);
   }
 
-  // Volumes of slightly uneven width and height fill every tier.
-  for (let tier = 0; tier < 4; tier++) {
-    const n = 18, widths = Array.from({length: n}, (_, i) => 1 + .16 * sin(i * 2.4 + tier * 1.9)), sum = widths.reduce((a, b) => a + b);
-    let x = -inner / 2 + .006;
-    for (let i = 0; i < n; i++) {
-      const w = widths[i] / sum * (inner - .012), h = .222 + .008 * ((i * 5 + tier * 3) % 4), d = .245;
-      const g = new THREE.BoxGeometry(w - .003, h, d), uv = g.attributes.uv, spine = (i * 5 + tier * 3) % SPINES;
-      for (let k = 0; k < 24; k++) {
-        const face = k >> 2, u = uv.getX(k), start = SPINES * CELL;
-        // Sides and foot take plain cloth. Top and back show the pages.
-        const at = face === 4 ? (spine + .02 + .96 * u) * CELL : face === 2 || face === 5 ? start + 64 * u : start + 100;
-        uv.setX(k, at / 1024);
-      }
-      part.add(books, g, x + w / 2, TIERS[tier] + .004 + h / 2, D / 2 - .075 - d / 2 - .004 * ((i * 3 + tier) % 3));
-      x += w;
-    }
-  }
+  for (let tier = 0; tier < 4; tier++)
+    shelve(part, mushaf, {width: inner - .012, base: TIERS[tier] + .004, front: D / 2 - .07, scale: 1.08, tier});
 }
