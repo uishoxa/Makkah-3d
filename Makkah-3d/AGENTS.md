@@ -149,6 +149,7 @@ URL hashes open a stop directly: `mataf`, `hijr`, `riwaq`, `hall`, `safa`, `masa
 
 ## Blender export
 
+- **Standalone Black Stone models** — `models/Hajar-al-Aswad-Corner.glb` includes the fitted Kiswah, raised gold vines, granite and marble. `models/Hajar-al-Aswad.glb` contains the same silver and stone alone. Both are in metres, centred locally on the opening with +Y up and +Z outward. They are independent of the six hall assets and the walkable scene. See the [preview](docs/Hajar-al-Aswad.jpg) and the scale notes in `docs/HISTORY.md`.
 - Press Esc to release the pointer, open **Export GLB** and choose a landmark. H hides the entire HUD. The local r187 exporter and `js/export-glb.js` load on the first request. Files are generated in the browser.
 - The Kaaba precinct includes Hijr Ismail and Maqam Ibrahim. Safa and Marwah share the Mas’a gallery. The Abraj podium includes the entrance and revolving doors. Preserve the leading podium ranges recorded in `js/skyline.js` when editing the tower batches. The full complex includes Abraj and omits the sky, surrounding city, mountains, cameras and lights.
 - Import with **File → Import → glTF 2.0** in Blender 4.3 or newer. Exports share the original site coordinates in metres. Use Frame Selected to locate an outlying landmark. Repeated parts use `EXT_mesh_gpu_instancing`. Make linked geometry single-user and create separate non-overlapping bake UVs as needed before baking unique shadows.

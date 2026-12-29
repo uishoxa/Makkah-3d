@@ -456,3 +456,14 @@ The brief asked for a hall that does not look copied and pasted, with six named 
 - Every pillar, chair and bookcase starts at the slab and every aisle chandelier ends at the ceiling. No runner crosses a pillar, chair, bookcase, dispenser or cart. In v7.1 seven carts stood on carpet.
 - The spine, both nave edges, the three cross-aisles, both King Fahd aisles and all gate passages gave the same clear result as v7.1.
 - From teleport `7` by Day, the frame went from 871 to 1,071 draw calls and from 2.54 to 2.57 million triangles. **Frame rate on the GTX 1650 was not measured.**
+
+## Standalone Hajar al-Aswad models, 29 December 2026
+
+The [front view](Hajar-al-Aswad.jpg) and [oblique view](Hajar-al-Aswad-detail.jpg) show the new corner asset. The walkable scene stays at v7.2 and still uses `buildStone` for its precinct and exports.
+
+- [Hajar-al-Aswad-Corner.glb](../models/Hajar-al-Aswad-Corner.glb) contains 730,694 triangles, 10 named meshes and 18 embedded textures. The three groups separate the insert, the dressed corner and the marble return. Hide the return to see the full right side of the arch.
+- [Hajar-al-Aswad.glb](../models/Hajar-al-Aswad.glb) contains the same two insert meshes alone, with 323,328 triangles and five embedded textures. The two files share local coordinates. Use either one at a time.
+- The first supplied photograph guided the silver perimeter, lip, flared recess and dark mineral relief. The second supplied the pattern for the black silk and the profile of the fitted opening. The padded binding, paired gold edgings and mirrored vine with curled leaves are geometry. The corner has baked contact shading. Use environment lighting to see reflections on the metal.
+- The units are metres with +Y up and +Z facing out of the corner. The origin is on the opening axis. The estimated 0.55 m height of the silver follows the project scale. The depth, concealed parts and exact stone relief are interpretations of the photographs. The corner is a cropped section.
+- Both binaries passed the Khronos glTF validator with zero errors, warnings or informational messages. The mesh audit found no zero-area faces or faces opposed to their averaged vertex normals. All insert positions match between the files. Both files loaded in the bundled Three.js viewer library without console errors under three lighting conditions.
+- The unchanged app also rendered all 14 stops in Day, Sunset and Night with no console errors. The compiler emitted existing shader warnings. Six extra lighting changes held at 1,485 geometries, 213 textures and 241 programs, with one shadow caster, automatic shadow updates off and the far plane at 2,500 m.
