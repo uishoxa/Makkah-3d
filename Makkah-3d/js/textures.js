@@ -808,12 +808,16 @@ export function wornCarpet(material) {
     shader.uniforms.pileMap=map;
     shader.vertexShader='varying vec2 vPile;\n'+shader.vertexShader.replace('#include <project_vertex>',`
       #include <project_vertex>
-      vPile=(modelMatrix*vec4(transformed,1.)).xz;`);
+      vec4 carpetPoint=vec4(transformed,1.);
+      #ifdef USE_INSTANCING
+        carpetPoint=instanceMatrix*carpetPoint;
+      #endif
+      vPile=(modelMatrix*carpetPoint).xz;`);
     shader.fragmentShader='uniform sampler2D pileMap; varying vec2 vPile;\n'+shader.fragmentShader
       .replace('#include <color_fragment>',`
       #include <color_fragment>
       vec3 tread=texture2D(pileMap,vPile/19.).rgb;
-      vec2 spot=fract(vMapUv);
+      vec2 spot=fract(vMapUv*vec2(4.,1.));
       float pressed=exp(-pow((spot.y-.20)/.085,2.))+.8*exp(-pow((spot.y-.52)/.07,2.));
       pressed*=exp(-pow((spot.x-.5)/.27,2.))*smoothstep(.22,.62,tread.r);
       float lane=smoothstep(.40,.60,texture2D(pileMap,vPile.yx/vec2(23.,5.3)+.21).g);

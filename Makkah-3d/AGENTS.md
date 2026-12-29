@@ -3,7 +3,7 @@
 Walkable 3D model of Masjid al-Haram in Three.js r187. ES modules, no build step, 1 unit is 1 metre.
 
 - **Layout:** true asymmetric four-wing footprint. The Mataf ring is in the centre, the King Fahd wing with three terracotta domes to the southwest, the Mas’a gallery with the octagonal Safa and Marwah pavilions to the east, and the King Abdullah wing with skylight penthouses and four pedestrian skybridges to the north.
-- **Version:** v7.0 (29 December 2026). All zones and every upgrade listed below are complete.
+- **Version:** v7.1 (29 December 2026). All zones and every upgrade listed below are complete.
 - **Source of truth:** the `main` branch of `uishoxa/Makkah-3d`. The app is in the `Makkah-3d/` folder.
 - **This file** holds the current state and the rules for every coding tool. `CLAUDE.md` only imports it. Codex reads at most 32 KiB of project instructions by default, so keep this file under 28 KiB.
 - **`docs/HISTORY.md`** holds the design notes, measurements, references and checks for each version. Read the section on a part before you change that part.
@@ -15,7 +15,7 @@ Walkable 3D model of Masjid al-Haram in Three.js r187. ES modules, no build step
 - Build repeated detail with `THREE.InstancedMesh`. After writing transforms call `finishInstances` (`js/instances.js`). `partition` in `js/detail.js` then cuts every batch into clusters with exact bounds and culls them, so builders do not cull. The user authorised this in place of the old rule against culling.
 - Do not add, move or repaint a static mesh after `partition` has run in `js/main.js`. It would keep its old bounds.
 - Full detail stays near the camera, for the Kaaba and in every export. A change of detail must stay below a pixel or two on screen.
-- Keep `shadowMap.autoUpdate = false`, the full draw distance (`camera.far = 2500`) and one shadow-casting light. The target is a stable 60 FPS at 1080p on a GTX 1650. `benchmark.bat` measures it. Nobody has reported a run on that GPU yet.
+- Keep `shadowMap.autoUpdate = false`, the full draw distance (`camera.far = 2500`) and one shadow-casting light. The target is a stable 60 FPS at 1080p on a GTX 1650. Use `benchmark.bat` to measure the full route.
 - Allocate nothing per frame in the animation loop. Never render the scene from inside another render: it makes Three.js look up every program twice per frame.
 - Change lighting only through `PRESETS` and `EMISSION` in `js/atmosphere.js`. Only tagged light sources may bloom.
 - Keep the PBR textures, PMREM reflections, contact shading, macro tint, fittings, presets, bloom tiers and grade.
@@ -55,6 +55,7 @@ In this file, update the version, feature table, limitations and next steps. Add
 | v6.0, v6.1 | Kaaba at 12.86 × 11.03 × 13.10 m, recessed gold door, Sitara, Kiswah, Mizab, then the Black Stone housing and 36-slab Shadherwan | `kaaba`, `kiswah` |
 | v6.2 | Full anisotropy, larger Sobel relief maps, shuffled stone blocks, micro layers for stone, metal and thread, pile carpets, fractured granite | `textures` and most builders |
 | v7.0 | Performance: culled clusters, up to six levels of detail, scheduled mirrors, folded post passes, grid floor lookup, warm-up behind the start button, `F3` overlay, Graphics panel and benchmark | `detail`, `simplify`, `reflections`, `floors`, `warmup`, `quality`, `profiler`, `benchmark` |
+| v7.1 | Olive floral carpets throughout the halls and Riwaq, paired marble pillars and alternating patterned and three-tier nave chandeliers | `hall-models`, `carpets`, `nave`, `halls`, `riwaq`, `atmosphere` |
 
 ## Controls
 
@@ -79,6 +80,7 @@ URL hashes open a stop directly: `mataf`, `hijr`, `riwaq`, `hall`, `safa`, `masa
 - `js/kaaba.js` models the Kaaba, its Kiswah with subtle wind cloth physics, Hijr Ismail, and Maqam Ibrahim. `js/kiswah.js` draws the weave, the embroidery and the chased gold of the door.
 - `js/riwaq.js` builds the three-tier inner arcades, coffered ceilings, chandeliers, and Zamzam stations.
 - `js/minarets.js` builds the monumental gates and minarets and integrates the detailed expansion prayer halls from `js/halls.js`, which cover the whole outer footprint. `js/nave.js` adds the raised King Abdullah nave to them.
+- `js/hall-models.js` loads the three case-sensitive GLB paths under `./models/` once before building the galleries. Select only the separate chandelier child. Keep the two pendants alternating with the three original fittings. `js/carpets.js` shares the GLB pile and binding across all levels and supplies the walking surfaces to the floor index.
 - `js/fittings.js` holds the shared micro-details: Quran shelves, rahals, Zamzam dispensers, crowd stanchions and recessed uplights.
 - `js/gates.js` adds the gate name plaques, open bronze doors, engraved panels and facade lighting. `js/wayfinding.js` owns the bundled Arabic font, the inscription helper and the direction-board atlas. `js/piazza.js` lays the banded forecourt and its rails, bollards, site maps and mist.
 - `js/basin.js` builds the 360° ring of granite ridges, its own distance air and the hillside lamps. `js/life.js` holds the doves over the Kaaba and the forecourt.
@@ -113,7 +115,8 @@ URL hashes open a stop directly: `mataf`, `hijr`, `riwaq`, `hall`, `safa`, `masa
 
 ## Known limitations
 
-- **60 FPS on a GTX 1650 is unverified.** All timings here come from a software renderer. The user's `benchmark.bat` run decides.
+- **60 FPS across the site is unverified.** The v7.1 GTX 1650 checks at 1080p High averaged above 60 at teleport `7`, with slower frames in the Riwaq. See `docs/HISTORY.md` for the sample lengths and hardware.
+- Startup requires the three GLBs (about 22 MiB combined). The full carpet model runs beside the marble spine. Other blocks fit the same artwork, normal map and bound edges to lighter surfaces.
 - GPU memory, counted from every WebGL allocation at 1920 × 1080, is about 1.1 GiB. Most of it is textures.
 - The busiest views (aerial, King Abdulaziz Gate, piazza) still take 1,700–2,000 draw calls and 3–4 million triangles when a mirror refreshes.
 - The start button opens later than in v6.2 (38 s against 12 s in software), because everything is compiled, uploaded and drawn once first. Even frames come sooner than before.
@@ -128,7 +131,7 @@ URL hashes open a stop directly: `mataf`, `hijr`, `riwaq`, `hall`, `safa`, `masa
 
 ## Recommended next steps
 
-1. Run `benchmark.bat` on the GTX 1650 laptop and read the saved JSON. The slowest places decide what comes next.
+1. Run the full `benchmark.bat` route on the GTX 1650 and compare its saved JSON with the fixed-camera checks, especially the Riwaq gallery and the hall.
 2. If the processor is the limit, merge small batches that share a material, first around the gate and piazza. If the GPU is, lower the mirror lines and texture filtering for Balanced.
 3. Add a small Playwright smoke test and CI: load the page, visit the 14 stops in all three presets and fail on any console error.
 4. Check moving views on real hardware for shimmer in the cloth, stone joints and reflections.

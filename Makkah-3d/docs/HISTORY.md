@@ -400,3 +400,40 @@ Software renderer (SwiftShader), not a real GPU. The route of `benchmark.html` b
 - The gate passages, forecourt, hall routes, both sa’i lanes, the Hijr, tawaf and the Maqam ring gave the same results as v6.2.
 - All four exports have the same size, triangles, vertices, nodes and materials as before, once `detail.all()` has run, as the export button does.
 - **60 FPS on the GTX 1650 remains unverified** until `benchmark.bat` has been run there.
+
+## v7.1 — Prayer carpets, nave pillars and alternating chandeliers
+
+The local Three.js r187 import map now resolves the matching `GLTFLoader` and its `SkeletonUtils` dependency. No model uses Draco. The three loads finish together before floor registration, the initial Day shadow request, partition and warm-up. The animation loop is unchanged.
+
+### Source models
+
+Bounds are precise Three.js Box3 dimensions in metres before fitting. Triangle counts include repeated nodes in the source scene. Textures are embedded PNGs.
+
+| File under `./models/` | Nodes / meshes | Triangles | X × Y × Z | Images |
+| --- | ---: | ---: | --- | --- |
+| `Carpet.glb` | 4 / 3 | 15,284 | 3.60 × 0.01675 × 1.24 | 1964 × 801, 1536 × 528, three 128² |
+| `Marble-pillar.glb` | 55 / 17 | 197,388 | 2.284 × 10 × 2.284 | 1024², three 512², 128² |
+| `Ornamental-Ceiling-and-Chandelier.glb` | 17 / 14 | 350,054 | 6.4 × 4.745 × 6.4 | two 1024², six 512² |
+
+- **Carpets** — All 286 hall blocks and 102 Riwaq bay floors use the olive floral pile, wool normal map and cord binding. The nave flanks use 168 instances with the woven backing. The other hall blocks and tapered gallery rows tile the original pile UV rectangle on fitted faces with bound edges. This avoids duplicating the 14,400-triangle pile grid across another 10,086 tiles. The base is 15 mm above the slab. Two upward triangles per block register the pile top in the floor index. The 348 hall and 192 Riwaq reading stands and their collision boxes sit on the carpet.
+- **Pillars** — Omit the separate wall fittings before measuring the plinth, interlaced frieze, carved arcade and crown. The existing shelves and dispensers stay. The 44 shafts are 2.28 m across at the widest course and meet the arch spring at 10.02 m. The galleries, upper piers, ventilation between the shafts and aisle footprints remain.
+- **Chandeliers** — Only the separate `Chandelier` child (4.534 × 4.508 × 4.534 m) enters the hall. It spans 12 m and its rod meets the boss 22.46 m above the slab. The new pendants hang at 225 and 297 m along the nave. The original rings remain at 189, 261 and 333 m. All five positions retain both floor pools and the vault wash. The patterned glass and rosette use the preset emission shader. No lights were added.
+- **Detail** — Merge the transformed parts by material once and instance each batch. Dense models use a 15 m cluster extent so one nearby tile cannot force the opposite aisle to full detail. Compact ornament can use the 6 mm simplification step previously skipped on all large index buffers. Full geometry remains available up close and for export.
+
+### v7.1 checks
+
+- Headless Chrome on a 4 GiB GeForce GTX 1650, ANGLE D3D11, High at 1920 × 1080 and 16× anisotropy. A case-sensitive local server under `/Makkah-3d/` returned HTTP 200 once per GLB. All 14 distinct stops rendered in all three presets with no console, shader or WebGL errors and no 404s. The same driver warnings about NaN checks and FXAA appeared in v7.0 and v7.1.
+- One directional shadow caster, automatic updates off and a 2500 m far plane. Six more preset changes held at 1,464 geometries, 204 textures and 235 programs. The imported batches had valid spheres and Three.js frustum culling off. A targeted GLB export of the carpets, pillars and both chandelier types preserved instancing, materials and textures.
+- All 388 carpet centres and all 540 stand positions matched their walkable surfaces. The spine, both flanks, three cross-aisles, five gate passages, both sa’i lanes, Hijr, tawaf and the Maqam circuit passed collision checks.
+
+Five-second samples of the live frame loop at teleport `7` after the lighting transition:
+
+| Mode | Mean FPS | 95th percentile frame time | Draw calls | Triangles |
+| --- | ---: | ---: | ---: | ---: |
+| Day | 76.4 | 20.8 ms | 628 | 3,131,821 |
+| Sunset | 76.8 | 20.8 ms | 629 | 3,132,331 |
+| Night | 77.8 | 20.7 ms | 630 | 3,132,331 |
+
+In 39 alternating frame pairs per mode, median times including GPU readback went from 17.6 to 19.4 ms by Day, 18.5 to 20.2 ms at Sunset and 18.4 to 20.0 ms at Night. The Riwaq gallery went from 23.2 to 24.4 ms by Day. The readback serialises rendering, so those times are separate from the live FPS figures.
+
+Performance varied under load. A separate live retest gave 43.9 FPS in the hall and 35.4–38.1 FPS in the Riwaq. GPU utilisation remained at 97–100% in multiple samples after the test browser had closed. Sustained 60 FPS across the full route has not been established.

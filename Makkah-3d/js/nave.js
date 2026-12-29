@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { fitModel } from './hall-models.js';
 import { dials } from './dials.js';
 import { exitMarker, serviceCabinet } from './fittings.js';
 
@@ -6,6 +7,7 @@ import { exitMarker, serviceCabinet } from './fittings.js';
 // from 180 m to 360 m. The vault stands inside the hollow storey that already
 // existed over this axis, so the outside of the mosque does not change.
 // Lengths are along the site's north axis (u) and east axis (v), in metres.
+export const ARCH_SPRING = 10.02;
 export const NAVE = {from: 180, to: 360, line: 18, half: 17.4, bay: 18};
 const {sin, cos, PI, abs, hypot} = Math;
 const SPRING = 17.3, CROWN = 22, FLAT = 5.4, REACH = 16.9, OCULUS = 4.5;
@@ -160,8 +162,7 @@ function skylightWell(map) {
 
 export function buildNave(api, m, kit) {
   const {Assembly, archPoint, stoneBlock, archivolt, lancet, sitePoint, siteYaw, colliders} = api;
-  const {canvas, archBand, ring, rod, turnProfile, lantern, glowCross, flat, frameInlay, visibleFaces,
-    collar, airCollar, skirting} = kit;
+  const {canvas, archBand, ring, rod, turnProfile, lantern, glowCross, frameInlay, visibleFaces, collar} = kit;
   const well = skylightWell(skylightMap(canvas));
 
   // Vault shell: two coffered haunches and a level crown with an octagonal eye.
@@ -217,7 +218,8 @@ export function buildNave(api, m, kit) {
   }
   for (const r of [1.55, 3.30]) ring(eyes, m.bronze, r + .05, r - .05, PANE - .22, .17, 8);
   eyes.drum(m.bronze, .46, .46, PANE - .30, PANE - .01, 16);
-  eyes.drum(m.brass, .30, .50, PANE - .40, PANE - .30, 16);
+  const boss = PANE - .40;
+  eyes.drum(m.brass, .30, .50, boss, PANE - .30, 16);
   for (const s of [-1, 1]) {
     // Rail head, web and foot, on brackets every 4.5 m, with two roller carriages.
     const z = s * 4.90;
@@ -231,65 +233,37 @@ export function buildNave(api, m, kit) {
     }
   }
 
-  // Paired shafts on one plinth, a shared lit capital and a carved upper pier.
+  // A pair of square pillars carries the existing upper pier. Leave the
+  // gallery ends at ±2.40 m clear, including at the widest carved course.
+  const pillars = new Assembly('Zone 1 • nave marble pillars');
+  fitModel(api.hallModels.pillar, pillars, {width: 2.28, height: ARCH_SPRING});
   const piers = new Assembly('Zone 1 • monumental nave piers and luminous capitals');
-  piers.box(m.granite, 4.7, .26, 3.2, 0, .13, 0);
-  piers.box(m.granite, 4.5, .76, 3, 0, .62, 0);
-  piers.box(m.trim, 4.58, .16, 3.08, 0, 1.07, 0);
-  piers.box(m.brass, 4.6, .05, 3.1, 0, .97, 0);
-  // A bevelled marble skirting laps the granite where it meets the floor.
-  skirting(piers, m.trim, 4.98, 3.48, .07, .17, .13);
-  piers.box(m.stone, 1.3, 7.1, 1.24, 0, 4.7, 0);
-  for (const s of [-1, 1]) {
-    const x = s * 1.24;
-    turnProfile(piers, m.stone, [[1.02, 1.14], [1.03, 1.30], [.95, 1.42], [.92, 1.62], [.914, 2.10], [.82, 2.11],
-      [.82, 3.07], [.908, 3.08], [.875, 7.5],
-      [.96, 7.66], [.96, 7.86], [1.06, 8], [1.12, 8.24]], 24, x);
-    for (const [r, y] of [[1.04, 1.36], [.93, 1.70], [.892, 7.36], [.975, 7.72]]) piers.drum(m.brass, r, r, y, y + .06, 24, x);
-    airCollar(piers, m, .911, 2.15, 3.03, 8, 32, x);
-    for (const y of [3.62, 5.3]) piers.drum(m.band, .919 - (y - 1.6) * .0077, .919 - (y - 1.6) * .0077, y, y + .012, 24, x);
-  }
-  piers.box(m.trim, 4.5, .22, 2.6, 0, 8.32, 0);
-  piers.box(m.trim, 4.74, .20, 2.84, 0, 8.52, 0);
-  piers.box(m.glow, 4.24, 1.16, 2.34, 0, 9.20, 0);
-  piers.box(m.brass, 4.5, .12, 2.6, 0, 8.68, 0);
-  piers.box(m.brass, 4.5, .12, 2.6, 0, 9.76, 0);
-  piers.box(m.trim, 4.84, .24, 2.94, 0, 9.94, 0);
-  piers.box(m.stone, 4.2, 6.7, 2.44, 0, 13.4, 0);
+  piers.box(m.trim, 4.74, .24, 2.84, 0, ARCH_SPRING + .12, 0);
+  piers.box(m.brass, 4.76, .06, 2.86, 0, ARCH_SPRING + .20, 0);
+  piers.box(m.stone, 4.2, 6.5, 2.44, 0, ARCH_SPRING + .24 + 3.25, 0);
   piers.box(m.trim, 4.5, .20, 2.74, 0, 16.5, 0);
   piers.box(m.trim, 4.74, .54, 2.98, 0, 16.86, 0);
-  for (const [yaw, w, d] of [[0, 4.24, 1.17], [PI, 4.24, 1.17], [PI / 2, 2.34, 2.12], [-PI / 2, 2.34, 2.12]]) {
-    const at = (x, z) => [x * cos(yaw) + z * sin(yaw), z * cos(yaw) - x * sin(yaw)];
-    const put = (mat, bw, h, x, y, z, period = 0) => { const [px, pz] = at(x, z); piers.panel(mat, bw, h, px, y, pz, period, yaw); };
-    put(m.screen, w - .1, 1.02, 0, 9.22, d + .05, 1.3);
-    const n = Math.round(w / .6);
-    for (let i = 0; i <= n; i++) { const [px, pz] = at((i / n - .5) * w, d + .03); piers.box(m.brass, .07, 1.08, .09, px, 9.22, pz, yaw); }
-    if (w > 3) {
-      // Framed scrollwork above and between the shafts, on both long faces.
-      for (const x of [-1.14, 1.14]) put(m.relief, .92, 5.3, x, 13.3, 1.235);
-      put(m.roundel, 1.16, 1.16, 0, 14.6, 1.24);
-      put(m.relief, .74, 3.1, 0, 12.1, 1.235);
-      // Tall pierced air grilles stand between the shafts, as in the halls.
-      put(m.pierced, .42, 5.6, 0, 4.72, .640, .42);
-      for (const e of [-1, 1]) {
-        const [px, pz] = at(e * .235, .640); piers.box(m.brass, .05, 5.72, .06, px, 4.72, pz, yaw);
-        const [qx, qz] = at(0, .640); piers.box(m.brass, .52, .05, .06, qx, 4.72 + e * 2.84, qz, yaw);
-      }
-      for (const x of [-1.72, -.56, .56, 1.72]) { const [px, pz] = at(x, 1.235); piers.box(m.brass, .05, 5.7, .05, px, 13.3, pz, yaw); }
-      put(m.halo, 6.4, 4.4, 0, 9.2, d + .25);
-    } else {
-      // The outer shafts carry a slimmer grille on a bronze backing.
-      const [px, pz] = at(0, 2.125); piers.box(m.bronze, .46, 3.52, .10, px, 5.42, pz, yaw);
-      put(m.pierced, .36, 3.40, 0, 5.42, 2.178, .36);
-      for (const e of [-1, 1]) {
-        const [qx, qz] = at(e * .205, 2.176); piers.box(m.brass, .035, 3.52, .035, qx, 5.42, qz, yaw);
-        const [cx, cz] = at(0, 2.176); piers.box(m.brass, .445, .035, .035, cx, 5.42 + e * 1.742, cz, yaw);
-      }
-    }
+  // The existing bronze air outlet now occupies the gap between shafts.
+  piers.box(m.bronze, .38, 6.8, 1.24, 0, 3.4, 0);
+  for (const yaw of [0, PI]) {
+    const side = cos(yaw);
+    piers.panel(m.pierced, .33, 5.6, 0, 3.6, side * .64, .33, yaw);
+    for (const x of [-1.14, 1.14]) piers.panel(m.relief, .92, 5.3, x, 13.3, side * 1.235, 0, yaw);
+    piers.panel(m.roundel, 1.16, 1.16, 0, 14.6, side * 1.24, 0, yaw);
+    piers.panel(m.relief, .74, 3.1, 0, 12.1, side * 1.235, 0, yaw);
+    for (const x of [-1.72, -.56, .56, 1.72]) piers.box(m.brass, .05, 5.7, .05, x, 13.3, side * 1.235);
   }
   const mats = new Assembly('Zone 1 • nave pier floor inlays');
   frameInlay(mats, m, 5.5, 3.9, .16, .008);
-  mats.add(m.pierShade, new THREE.PlaneGeometry(6.98, 5.48).rotateX(-PI / 2), 0, .026, 0);
+  const offsets = [-1.18, 1.18];
+  function pier(p) {
+    piers.place(p, siteYaw);
+    mats.place(p, siteYaw);
+    const frame = api.frame(p, siteYaw);
+    for (const x of offsets) pillars.place(frame.at(x, 0), siteYaw);
+  }
+  for (const x of offsets)
+    mats.add(m.pierShade, new THREE.PlaneGeometry(3.64, 3.64).rotateX(-PI / 2), x, .026, 0);
 
   // Open galleries on both sides of the nave, one bay at a time. Local z
   // runs from the nave edge out over the side aisle.
@@ -380,6 +354,11 @@ export function buildNave(api, m, kit) {
   const markers = new Assembly('Zone 1 • exit markers');
   for (const s of [-1, 1]) exitMarker(markers, m, 1.24, s * (r + 1), 3.42, .585);
 
+  // The model includes the suspension rod. Its uppermost face meets the
+  // spider boss, and the rim keeps the original twelve-metre span.
+  const pendants = new Assembly('Zone 1 • ornamental nave chandeliers');
+  fitModel(api.hallModels.chandelier, pendants, {width: 12, top: boss});
+
   // Three tiers of lit rings, about 12 m across. The largest globes stand on
   // the widest ring. Its rods run unbroken to the spider in the well, and the
   // stem carries the two inner tiers up to the boss.
@@ -451,7 +430,14 @@ export function buildNave(api, m, kit) {
     vault.place(sitePoint(u, 0), along);
     eyes.place(sitePoint(u, 0), along);
     wells.push(sitePoint(u, 0));
-    if ((u - NAVE.from - 9) % 36 === 0) { heroes.place(sitePoint(u, 0), along); lift.place(sitePoint(u, 0), along); lamps.push(u); }
+    // Alternate the original rings and the patterned pendants at the five
+    // existing lamp positions. The first one ahead of teleport 7 is a pendant.
+    if ((u - NAVE.from - 9) % (2 * NAVE.bay) === 0) {
+      const fixture = lamps.length % 2 ? pendants : heroes;
+      fixture.place(sitePoint(u, 0), along);
+      lift.place(sitePoint(u, 0), along);
+      lamps.push(u);
+    }
     for (const s of [-1, 1]) {
       const p = sitePoint(u, s * NAVE.line);
       gallery.place(p, s > 0 ? along : along + PI);
@@ -465,8 +451,8 @@ export function buildNave(api, m, kit) {
   markers.place(sitePoint(NAVE.to, 0), across + PI);
   for (const u of [NAVE.from, NAVE.to]) for (const s of [-1, 1]) colliders.add(sitePoint(u, s * 15.7), across, 2.1, 1.5, 0, 17.2);
 
-  return {piers, mats, heroes, lamps, wells, rim: RIM, railing,
-    parts: [vault, ribs, eyes, piers, mats, gallery, cornice, screen, markers, heroes, lift],
+  return {pier, piers, heroes, pendants, lamps, wells, rim: RIM, railing,
+    parts: [vault, ribs, eyes, pillars, piers, mats, gallery, cornice, screen, markers, heroes, pendants, lift],
     // Column lines of the raised bays, both ends included.
     at: (u, v) => u > NAVE.from - 1 && u < NAVE.to + 1 && abs(abs(v) - NAVE.line) < 1};
 }

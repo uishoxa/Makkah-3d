@@ -302,6 +302,7 @@ class Assembly {
     if (!this.matrices.length) return;
     for(const [material,parts] of this.parts) {
       const merged=mergeGeometries(parts);
+      if(this.clusterExtent) merged.userData.clusterExtent=this.clusterExtent;
       const mesh=new THREE.InstancedMesh(merged,material,this.matrices.length);
       mesh.name=this.name;
       this.matrices.forEach((matrix,i)=>mesh.setMatrixAt(i,matrix));
@@ -1341,7 +1342,7 @@ function roofShadows(root,floors,plan,shade,sun,elevation) {
   root.add(overlay);
 }
 
-export function buildMinarets(scene,world,riwaq,sunDirection) {
+export function buildMinarets(scene,world,riwaq,sunDirection,hallModels) {
   const plan=sitePlan();
   const root=new THREE.Group();
   root.name='Outer sanctuary';
@@ -1375,7 +1376,7 @@ export function buildMinarets(scene,world,riwaq,sunDirection) {
   architecture.name='Portals, perimeter and minarets';
   architecture.position.y=elevation;
   root.add(architecture);
-  const halls=buildExpansionHalls({Assembly,archPoint,stoneBlock,archivolt,lancet,
+  const halls=buildExpansionHalls({Assembly,archPoint,stoneBlock,archivolt,lancet,hallModels,
     plan,sitePoint,siteYaw,trace,boundary,frame,riwaq,architecture,colliders,deckY,base:m,edge,naveHole});
   const portal=portalBay(m),lamp=gateLamp(m),crest=crenellation(m);
   const base=towerBase(m),tier=balcony(m),body=shaft(m),finial=crown(m);
@@ -1446,7 +1447,7 @@ export function buildMinarets(scene,world,riwaq,sunDirection) {
   passageStructure(plan,inner,m,colliders,assemblies,halls);
   const hallCarpet=halls.finish();
   groundStone(architecture,new Set(['Zone 1 • marble columns and luminous capitals',
-    'Zone 1 • monumental nave piers and luminous capitals','Zone 1 • nave focal arches',
+    'Zone 1 • monumental nave piers and luminous capitals','Zone 1 • nave marble pillars','Zone 1 • nave focal arches',
     'Zone 1 • carved pointed arches','Zone 1 • projecting corner piers','Zone 1 • mashrabiya wall bays','Zone 1 • bronze doorway bays',
     'Zone 1 • Mataf-side gallery wall','Zone 1 • inner entrance arches',
     'Zone 1 • portal linings']),[elevation],[elevation+7.44,elevation+15.84]);

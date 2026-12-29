@@ -35,7 +35,7 @@ export const PRESETS = {
     wash: 0, room: .16, hallFill: [1.78, 1.60, 1.30], skyShare: .30,
     lamps: {flood: [.55, .02], crescent: [1, .06], emerald: [1, 0], strip: [.25, .62],
       dial: [1, 0], script: [1, 0], media: [1, .10], prayer: [1, .10], hand: [1, 0], gild: [1, 0], helipad: [.8, 0], gold: [1, 0], ring: [.62, 0], uplight: [.5, 0],
-      lamp: [.22, .36], amber: [.62, .10], aviation: [.5, 1], cove: [.72, 0], oculus: [.30, .92], globe: [.35, .40], filigree: [.60, .30], step: [.55, 0], trace: [.40, 0], sign: [.85, .22], maqam: [1, 0], belt: [1, 0]}
+      lamp: [.22, .36], amber: [.62, .10], aviation: [.5, 1], cove: [.72, 0], oculus: [.30, .92], globe: [.35, .40], patterned: [.35, .40], filigree: [.60, .30], step: [.55, 0], trace: [.40, 0], sign: [.85, .22], maqam: [1, 0], belt: [1, 0]}
   },
   sunset: {
     zenith: rgb('#2d3561'), mid: rgb('#d96c4a'), horizon: rgb('#ffae5c'),
@@ -54,7 +54,7 @@ export const PRESETS = {
     wash: .8, room: .45, hallFill: [1.46, 1.14, .72], skyShare: .85,
     lamps: {flood: [.8, .16], crescent: [1, .34], emerald: [.9, .30], strip: [.1, .82],
       dial: [.80, .34], script: [.75, .42], media: [.6, .55], prayer: [.8, .55], hand: [.9, .30], gild: [1, .35], helipad: [.6, .5], gold: [1, .5], ring: [.3, .65], uplight: [.2, .72],
-      lamp: [.15, .72], amber: [.30, .62], aviation: [.5, 1], cove: [.9, 0], oculus: [.22, .84], globe: [.2, .8], filigree: [.35, .75], step: [.2, .7], trace: [.15, .6], sign: [.6, .62], maqam: [1, .5], belt: [1, .5]}
+      lamp: [.15, .72], amber: [.30, .62], aviation: [.5, 1], cove: [.9, 0], oculus: [.22, .84], globe: [.2, .8], patterned: [.25, .72], filigree: [.35, .75], step: [.2, .7], trace: [.15, .6], sign: [.6, .62], maqam: [1, .5], belt: [1, .5]}
   },
   night: {
     zenith: lifted('#03060f', 3), mid: lifted('#070d1c', 2.6), horizon: lifted('#0c162b', 2.2),
@@ -73,7 +73,7 @@ export const PRESETS = {
     wash: .62, room: 1, hallFill: [1.22, .84, .46], skyShare: .70,
     lamps: {flood: [0, 1], crescent: [.8, .62], emerald: [.5, 1], strip: [0, 1],
       dial: [.12, 1], script: [.10, 1], media: [.10, 1], prayer: [.3, 1], hand: [.2, 1], gild: [1, 1], helipad: [.1, 1], gold: [.7, 1], ring: [0, 1], uplight: [0, 1],
-      lamp: [.12, 1], amber: [.10, 1], aviation: [.5, 1], cove: [1, 0], oculus: [.12, .60], globe: [.1, 1], filigree: [.25, 1], step: [0, 1], trace: [0, 1], sign: [.35, .85], maqam: [1, 1], belt: [1, 1]}
+      lamp: [.12, 1], amber: [.10, 1], aviation: [.5, 1], cove: [1, 0], oculus: [.12, .60], globe: [.1, 1], patterned: [.15, .9], filigree: [.25, 1], step: [0, 1], trace: [0, 1], sign: [.35, .85], maqam: [1, 1], belt: [1, 1]}
   }
 };
 
@@ -453,8 +453,9 @@ function lampType({name, parent, material: m}) {
   if (parent?.name === 'Hijr • brass lantern' && m.emissiveIntensity > 2) return 'lamp';
   if (m.name === 'Recessed gallery light') return 'cove';
   if (m.name === 'Nave skylight') return 'oculus';
+  if (m.name === 'Illuminated patterned glass' || m.name === 'Rosette diffuser') return 'patterned';
   if (m.name === 'Chandelier glass globe') return 'globe';
-  if (m.name === 'Pierced ring band') return 'filigree';
+  if (m.name === 'Pierced ring band' || m.name === 'Emerald glass') return 'filigree';
   if (name.startsWith('City • aviation')) return 'aviation';
   if (name.endsWith('recessed step lights')) return plain ? 'step' : undefined;
   const glowing = plain || m.emissiveIntensity > 0 && m.emissive?.r > .8 && !m.emissiveMap;
@@ -496,6 +497,8 @@ const EMISSION = {
   // Blown glass is brightest through its middle. The pierced bands below it
   // stay a clear step darker, so the tiers of a chandelier read separately.
   globe: ['vec3(3.3,2.15,.98) * (1. - .62 * rim)', .10],
+  // Let the etched pattern in the GLB carry the emission.
+  patterned: ['vec3(3.1,2.25,1.42) * diffuseColor.rgb * (1. - .32 * rim)', .08],
   filigree: ['vec3(1.75,1.28,.72) * diffuseColor.rgb', .018],
   step: ['vec3(2.5,1.52,.60)', .10],
   // Quiet lines and backlit boards stay legible and barely scatter.
@@ -687,7 +690,8 @@ const shadowCasters = new Set([
   'Open octagonal minaret balconies', 'Ribbed cupolas and golden crescent finials',
   'Ablaq portals • upper lancets and screens', 'Historic white domes', 'Historic stone columns', 'Historic sandstone arches',
   'Inner gallery piers', 'Ground floor archways', 'Marble passage supports',
-  'Zone 1 • marble columns and luminous capitals', 'Zone 1 • monumental nave piers and luminous capitals', 'Zone 1 • carved pointed arches'
+  'Zone 1 • marble columns and luminous capitals', 'Zone 1 • monumental nave piers and luminous capitals',
+  'Zone 1 • nave marble pillars', 'Zone 1 • carved pointed arches'
 ]);
 const dayOverlays = new Set(['Shaded piazza and entrance recesses',
   'Roof and lantern shadows', 'Piazza contact shadows']);
@@ -745,7 +749,7 @@ export function createAtmosphere(scene, renderer, camera) {
     else if (mesh.material.blending === THREE.AdditiveBlending && mesh.material.isMeshBasicMaterial)
       sprites.set(mesh.material, mesh.material.opacity);
     if (['Veined marble outer piazza', 'Outer passage roof', 'Gallery roof outside the Mataf',
-        'Continuous gallery decks'].includes(mesh.name)) mesh.receiveShadow = true;
+        'Continuous gallery decks', 'Zone 1 • floral prayer rows', 'Zone 1 • ornamental nave chandeliers'].includes(mesh.name)) mesh.receiveShadow = true;
   });
 
   // Two broad inward cones stand in for the opposing banks of roof lamps.

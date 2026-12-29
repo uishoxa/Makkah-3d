@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { carpetRows } from './carpets.js';
 import { groundStone } from './atmosphere.js';
-import { configure, surface, metal, reflection, relief, sobelNormals, wornCarpet } from './textures.js';
+import { configure, surface, metal, reflection, relief, sobelNormals } from './textures.js';
 import { directionBoard, BOARD, boardFinishes } from './wayfinding.js';
 import { finishInstances } from './instances.js';
 import { bounceFinishes, floorPool, ceilingHalo, wayfindingStand, signBoard, coolerStack, COOLERS, quranShelf, rahal, zamzamDispenser, uplight, woodFinishes, UPLIGHTS, SHELF, RAHAL, DISPENSER } from './fittings.js';
@@ -826,60 +827,6 @@ function cofferMap(height) {
   },height);
 }
 
-function carpetMap() {
-  return canvasTexture(1024, (ctx,n) => {
-    ctx.fillStyle='#105d49';
-    ctx.fillRect(0,0,n,n);
-    ctx.translate(n/2,0);
-    const arch=new Path2D();
-    arch.moveTo(-391,880);
-    arch.lineTo(-391,462);
-    arch.bezierCurveTo(-391,262,-146,280,0,123);
-    arch.bezierCurveTo(146,280,391,262,391,462);
-    arch.lineTo(391,880);
-    arch.closePath();
-    ctx.fillStyle='#124938';
-    ctx.fill(arch);
-    for (const [width,color] of [[70,'#123d36'],[55,'#c4bd8f'],[48,'#528d70'],[34,'#0d4634'],[22,'#8fb193'],[14,'#31795b']]) {
-      ctx.lineWidth=width;
-      ctx.strokeStyle=color;
-      ctx.stroke(arch);
-    }
-    function flower(x,y,r) {
-      ctx.save();
-      ctx.translate(x,y);
-      for(let i=0;i<8;i++) {
-        ctx.rotate(PI/4);
-        ctx.fillStyle=i%2 ? '#83a986' : '#d0c69a';
-        ctx.beginPath();
-        ctx.ellipse(0,r*.55,r*.17,r*.44,0,0,TAU);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-    for(const y of [48,974]) {
-      ctx.fillStyle='#0c4034';
-      ctx.fillRect(-512,y-45,1024,90);
-      ctx.fillStyle='#b4bb8f';
-      for(const offset of [-41,-34,34,41]) ctx.fillRect(-512,y+offset,1024,3);
-      for(let x=-480;x<512;x+=64) flower(x,y,29);
-    }
-    for (const side of [-1,1]) {
-      for(let y=137;y<920;y+=62) flower(side*469,y,31);
-      for(let i=0;i<4;i++) flower(side*(358-i*70),155,33);
-      flower(side*368,227,47);
-    }
-    const pixels=ctx.getImageData(0,0,n,n);
-    let seed=371;
-    for(let i=0;i<pixels.data.length;i+=4) {
-      seed=(Math.imul(1664525,seed)+1013904223)>>>0;
-      const grain=(seed/4294967296-.5)*28;
-      for(let channel=0;channel<3;channel++) pixels.data[i+channel]+=grain;
-    }
-    ctx.putImageData(pixels,0,0);
-  });
-}
-
 function interiorFinishes() {
   const pattern=cofferMap(false);
   const fretwork=canvasTexture(128,(ctx,n)=>{
@@ -907,9 +854,6 @@ function interiorFinishes() {
     coffer:new THREE.MeshStandardMaterial({map:pattern,...relief(cofferMap(true),2.4),
       roughness:.78,emissiveMap:pattern,emissive:0xd9e4ff,emissiveIntensity:.195}),
     diffuser:new THREE.MeshStandardMaterial({map:grille,roughness:.69}),
-    // Velvet lifts the pile at grazing angles, without any extra light.
-    carpet:wornCarpet(new THREE.MeshPhysicalMaterial({...surface('carpet',carpetMap()),
-      sheen:.30,sheenColor:0x2c5a44,sheenRoughness:.50})),
     fretwork:new THREE.MeshBasicMaterial({map:fretwork,toneMapped:false}),
     brass:new THREE.MeshStandardMaterial({color:0xe2ab57,...metal(.295,.91,1.04)}),
     chrome:new THREE.MeshStandardMaterial({color:0xc5c6c2,...metal(.24,.95)}),
@@ -1187,17 +1131,15 @@ function coolerFinishes(m) {
   m.label=new THREE.MeshStandardMaterial({map:identity,alphaTest:.45});
 }
 
-// Fit the panels to the actual radial boundaries. Each finish uses a single
-// indexed mesh so the carpet remains inexpensive for downward raycasts.
-function bayPanels(name, material, downward) {
+// Fit the ceiling panels to the actual radial boundaries.
+function bayPanels(name, material) {
   const vertices=[], uv=[], indices=[];
-  function add(a,b,inner,outer,y,repeat=1) {
+  function add(a,b,inner,outer,y) {
     const k=vertices.length/3;
     vertices.push(a.x*inner,y,a.y*inner,b.x*inner,y,b.y*inner,
       b.x*outer,y,b.y*outer,a.x*outer,y,a.y*outer);
-    uv.push(0,1,repeat,1,repeat,0,0,0);
-    if (downward) indices.push(k,k+2,k+1,k,k+3,k+2);
-    else indices.push(k,k+1,k+2,k,k+2,k+3);
+    uv.push(0,1,1,1,1,0,0,0);
+    indices.push(k,k+2,k+1,k,k+3,k+2);
   }
   function finish(root) {
     const geometry=new THREE.BufferGeometry();
@@ -1213,11 +1155,11 @@ function bayPanels(name, material, downward) {
   return {add,finish};
 }
 
-function galleryInterior(root,m,colliders) {
+function galleryInterior(root,m,colliders,carpet) {
   Object.assign(m,interiorFinishes(),woodFinishes());
   coolerFinishes(m);
-  const ceiling=bayPanels('Octagonal plaster coffers',m.coffer,true);
-  const carpets=bayPanels('Emerald prayer rows',m.carpet,false);
+  const ceiling=bayPanels('Octagonal plaster coffers',m.coffer);
+  const carpets=carpetRows('Riwaq • floral prayer rows',carpet);
   const beams=moldedBeam(m);
   const lights=chandelier(m,true);
   const stations=coolerRack(m,true);
@@ -1310,12 +1252,12 @@ function galleryInterior(root,m,colliders) {
     const rows=bay.historic ? 1 : 2;
     const pitch=1.21/distance;
     const back=REAR-1.89/distance;
-    const repeats=Math.round(frame.width*back/.85);
+    const repeats=Math.max(1,Math.round(frame.width*back/carpet.tile.x));
+    const inner=back-pitch*rows;
+    const a=bay.a.clone().multiplyScalar(inner),b=bay.b.clone().multiplyScalar(inner);
+    const c=bay.a.clone().multiplyScalar(back),d=bay.b.clone().multiplyScalar(back);
     for(const level of [0,6,12]) {
-      for(let row=0;row<rows;row++) {
-        const edge=back-pitch*row;
-        carpets.add(bay.a,bay.b,edge-pitch,edge,level+.016,repeats);
-      }
+      carpets.block(b,a,c,d,repeats,rows,level);
       if(index%4===2 && !bay.firstInRun) {
         const point=bay.a.clone().multiplyScalar(REAR).addScaledVector(inward,1.28);
         stations.place(point,pierYaw,1,1,1,level);
@@ -1347,12 +1289,12 @@ function galleryInterior(root,m,colliders) {
       if(index%2===0) {
         // Reading stands along the front carpet edge, with a walking gap
         // wider than the player between neighbours.
-        const line=frame.point(back-pitch*rows,.34);
+        const line=frame.point(inner,-.34), y=level+carpet.height;
         const axis=new THREE.Vector2(cos(frame.yaw),-sin(frame.yaw));
         for(let i=0;i<4;i++) {
           const point=line.clone().addScaledVector(axis,(i-1.5)*1.34);
-          (i%2 ? burgundy : green).place(point,frame.yaw+PI,1,1,1,level);
-          colliders.add(point,frame.yaw,RAHAL.width,RAHAL.depth,level+RAHAL.height,level,true);
+          (i%2 ? burgundy : green).place(point,frame.yaw+PI,1,1,1,y);
+          colliders.add(point,frame.yaw,RAHAL.width,RAHAL.depth,y+RAHAL.height,y,true);
         }
       }
     }
@@ -1390,7 +1332,7 @@ function galleryInterior(root,m,colliders) {
   return {soffit,furnish,direct,finish};
 }
 
-export function buildRiwaq(scene) {
+export function buildRiwaq(scene,carpet) {
   const bays=layout(scene);
   const root=new THREE.Group();
   root.name='Riwaq';
@@ -1401,7 +1343,7 @@ export function buildRiwaq(scene) {
   Object.assign(polished,reflection(.21));
   const floor=decks(root,polished);
   const colliders=colliderIndex();
-  const interior=galleryInterior(root,m,colliders);
+  const interior=galleryInterior(root,m,colliders,carpet);
 
   const uplights=new Template('Riwaq • '+UPLIGHTS);
   uplight(uplights);

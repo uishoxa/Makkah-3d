@@ -4,11 +4,11 @@ import { MeshoptSimplifier } from '../vendor/meshoptimizer/meshopt_simplifier.js
 // in, one index per level out, or null where a level saves too little.
 export const ready = MeshoptSimplifier.ready;
 
-export function reduce({ position, extra, width, weights, index, steps }) {
+export function reduce({ position, extra, width, weights, index, steps, radius }) {
   let order = index, last = index.length;
   return steps.map((step, i) => {
-    // A dense rock has no detail below its own mesh width.
-    if (last < 72 || step < .01 && index.length > 2e5) return null;
+    // Skip the finest step on broad rock faces, not on compact ornament.
+    if (last < 72 || step < .01 && index.length > 2e5 && radius > 20) return null;
     // Each level starts from the one before. The steps grow by a factor of
     // three, so the sum of all departures stays within the step.
     const [slim] = MeshoptSimplifier.simplifyWithAttributes(order, position, 3, extra, width, weights[i],

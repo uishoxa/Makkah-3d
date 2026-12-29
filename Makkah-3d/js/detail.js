@@ -91,6 +91,7 @@ function brief(full) {
   }
   return {
     position: new Float32Array(position.array), extra, width, steps: STEPS,
+    radius: full.boundingSphere.radius,
     index: full.index ? new Uint32Array(full.index.array) : Uint32Array.from({ length: count }, (_, i) => i),
     // Shading, texture and colour count as distance: a level may not bend a
     // highlight or slide a pattern further than it may move the surface.
@@ -266,7 +267,7 @@ export function partition(scene, skip = [], { close, limit = 10000, extent = 40 
     const groups = [];
     // Panes and glows keep one batch, so their blending order does not change.
     if (mesh.material.transparent) groups.push(ids);
-    else halve(centres, ids, triangles, limit, extent, groups);
+    else halve(centres, ids, triangles, limit, geometry.userData.clusterExtent ?? extent, groups);
     for (const group of groups) {
       let target = mesh, factor = 0;
       const bounds = new THREE.Box3();
