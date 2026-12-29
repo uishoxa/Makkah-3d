@@ -360,3 +360,43 @@ The optimized version uses smaller relief maps, shared slab images and single OR
 - Estimated memory for unique images with mipmaps rose from 782 to 916 MiB. Render targets are not counted, and real GPU memory was not measured. Scene setup takes about 3 s longer here (roughly 10 to 13 s), and the first frame in software about 20 to 28 s.
 - In alternating frame pairs at Night the hall took 6% longer (median 1621 and 1707 ms), the Mas’a 4% (1909 and 2035 ms), and the Mataf showed no measurable change in the pair ratio (0.99). **60 FPS on a laptop GPU remains unverified.**
 - All exports ran. The Kaaba GLB grew from 142 to 164 MB, the Riwaq from 20 to 32 MB, the Abraj from 3 to 11 MB and the full complex from 278 to 315 MB. Block shuffle and the micro layers are shader effects and do not show in Blender.
+
+## v7.0 — Performance
+
+**Completed.** The brief asked for stable 60 FPS at 1080p on a GTX 1650 without losing realism, and allowed culling in place of the old `frustumCulled = false` rule. Layout, collisions, teleports, artwork, presets, `camera.far` and the single cached shadow are unchanged.
+
+- **What was slow** — Every frame drew the whole site: about 9–14 million triangles from any place, also behind the visitor. In the Mataf the mirror was drawn from inside the frame, so Three.js looked up the program of every material twice per frame. Shaders, textures and buffers were set up at first sight, which gives a hitch on entering a new area.
+- **Clusters** (`js/detail.js`) — `partition` cuts 803 geometries in 937 meshes into about 1,700 clusters with exact boxes, and tests them against each camera. Limits of 18,000 triangles or 60 m saved 5–25% of the draw calls but cost 11–36% more triangles at the busy stops, so 10,000 and 40 m stayed. Blended batches stay whole, because their order matters.
+- **Detail** (`js/simplify.js`) — Six levels at .006 to .5 m, chosen by their size on screen with hysteresis. Shading, texture and colour count as distance. The Kaaba precinct uses a third of the tolerance. The work runs in workers while textures upload.
+- **Mirrors** (`js/reflections.js`) — Drawn ahead of the frame at 512 lines or less, up to 30 times a second. The capture is 9% wider than the view, so a small turn reuses it. An occlusion query skips the Mataf mirror behind the galleries.
+- **Post-processing** — The bloom add, Cinema Pass, tone mapping and dither are one pass. The final 8-bit target has no depth buffer.
+- **Floors** (`js/floors.js`) — A 4 m grid replaces the ray test. At 12,000 random points it gave the same height within 1 mm.
+- **Start** (`js/warmup.js`) — Programs, textures, every cluster and every level are prepared before the start button opens.
+- **Settings and measuring** — `js/quality.js`, `js/profiler.js`, `benchmark.html`, `js/benchmark.js`, `benchmark.bat` and `tools/serve.ps1`. The launcher was run in PowerShell 7 on Linux, not yet on Windows.
+
+### v7.0 measurements
+
+Software renderer (SwiftShader), not a real GPU. The route of `benchmark.html` by Day at 640 × 360:
+
+| | v6.2 | High | Balanced |
+| --- | --- | --- | --- |
+| Mean frame time | 1,991 ms | 1,090 ms (−45%) | 986 ms (−50%) |
+| Worst frame | 2,942 ms | 1,518 ms | 1,345 ms |
+| Triangles per frame | 11.56 M | 2.71 M (−77%) | 2.44 M (−79%) |
+| Draw calls per frame | 1,084 | 1,042 (−4%) | 1,029 (−5%) |
+| Processor time per frame, median | 17.1 ms | 12.3 ms | 13.1 ms |
+| Processor time, worst frame | 400 ms | 35 ms | 30 ms |
+
+- At 960 × 540 in the Mataf, one mirror refresh fell from 524 to 244 ms and the post passes from 164 to 87 ms. In the Mas’a they fell from 853 to 531 ms and from 167 to 90 ms.
+- Switching parts on one after another at 640 × 360 (ms per frame, mirror drawn): Mataf 2,064 without culling or levels, 1,308 with culling, 1,029 with levels, 859 on a frame that reuses the mirror. Hall 1,848, 1,112, 1,043. Gate 2,215, 2,026, 1,174, 1,002. Mas’a 2,653, 1,966, 1,530, 1,217.
+- Walking in the Mataf took 2.3 ms of processor time per frame for the floor tests and now takes less than .1 ms.
+- GPU memory counted from every WebGL allocation at 1920 × 1080: 1,125 MiB before and 1,103 MiB after. The JavaScript heap grew from 159 to 190 MiB.
+- The start button opened after 12 s before and 38 s now, in single runs. In v6.2 the preparation then ran on behind the first picture for about another 30 s, so even frames came after about 45 s before and 38 s now. The warm-up waits for a GPU fence for this reason.
+- Draw calls at the gate, the piazza and in the aerial view rose by about 40%, because one batch became several clusters. They are the first thing to look at if the processor is the limit on real hardware.
+
+### v7.0 checks
+
+- All 14 stops rendered in all three modes without console or shader errors, and all 14 view transforms matched v6.2. Six further preset changes left 191 textures, 1,342 geometries and 221 programs.
+- The gate passages, forecourt, hall routes, both sa’i lanes, the Hijr, tawaf and the Maqam ring gave the same results as v6.2.
+- All four exports have the same size, triangles, vertices, nodes and materials as before, once `detail.all()` has run, as the export button does.
+- **60 FPS on the GTX 1650 remains unverified** until `benchmark.bat` has been run there.

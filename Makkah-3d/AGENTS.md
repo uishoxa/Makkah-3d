@@ -3,7 +3,7 @@
 Walkable 3D model of Masjid al-Haram in Three.js r187. ES modules, no build step, 1 unit is 1 metre.
 
 - **Layout:** true asymmetric four-wing footprint. The Mataf ring is in the centre, the King Fahd wing with three terracotta domes to the southwest, the Mas’a gallery with the octagonal Safa and Marwah pavilions to the east, and the King Abdullah wing with skylight penthouses and four pedestrian skybridges to the north.
-- **Version:** v6.2 (27 December 2026). All zones and every upgrade listed below are complete.
+- **Version:** v7.0 (29 December 2026). All zones and every upgrade listed below are complete.
 - **Source of truth:** the `main` branch of `uishoxa/Makkah-3d`. The app is in the `Makkah-3d/` folder.
 - **This file** holds the current state and the rules for every coding tool. `CLAUDE.md` only imports it. Codex reads at most 32 KiB of project instructions by default, so keep this file under 28 KiB.
 - **`docs/HISTORY.md`** holds the design notes, measurements, references and checks for each version. Read the section on a part before you change that part.
@@ -12,9 +12,11 @@ Walkable 3D model of Masjid al-Haram in Three.js r187. ES modules, no build step
 
 - Never overwrite completed zones unless explicitly asked. Keep the four-wing layout, walkability and teleports intact.
 - Keep all walkable floor meshes registered with `js/controls.js`.
-- Build repeated detail with `THREE.InstancedMesh`. After writing transforms call `finishInstances` (`js/instances.js`), with `frustumCulled = false` for room-spanning batches.
-- Keep `shadowMap.autoUpdate = false`, the full draw distance (`camera.far = 2500`) and one shadow-casting light. The target is 60 FPS on a laptop GPU, which has not been measured on real hardware.
-- Allocate nothing per frame in the animation loop.
+- Build repeated detail with `THREE.InstancedMesh`. After writing transforms call `finishInstances` (`js/instances.js`). `partition` in `js/detail.js` then cuts every batch into clusters with exact bounds and culls them, so builders do not cull. The user authorised this in place of the old rule against culling.
+- Do not add, move or repaint a static mesh after `partition` has run in `js/main.js`. It would keep its old bounds.
+- Full detail stays near the camera, for the Kaaba and in every export. A change of detail must stay below a pixel or two on screen.
+- Keep `shadowMap.autoUpdate = false`, the full draw distance (`camera.far = 2500`) and one shadow-casting light. The target is a stable 60 FPS at 1080p on a GTX 1650. `benchmark.bat` measures it. Nobody has reported a run on that GPU yet.
+- Allocate nothing per frame in the animation loop. Never render the scene from inside another render: it makes Three.js look up every program twice per frame.
 - Change lighting only through `PRESETS` and `EMISSION` in `js/atmosphere.js`. Only tagged light sources may bloom.
 - Keep the PBR textures, PMREM reflections, contact shading, macro tint, fittings, presets, bloom tiers and grade.
 - Keep the expansion halls finished up to every wall: no bare slab, no black bays, and rahals only on carpet.
@@ -52,6 +54,7 @@ In this file, update the version, feature table, limitations and next steps. Add
 | v5.0 Clock Tower | New crown, dials, media bands, jewel and crescent, six distinct hotels, twinkling stars, Cinema Pass. Built after v5.2, so the number appears twice | `clocktower`, `skyline`, `atmosphere` |
 | v6.0, v6.1 | Kaaba at 12.86 × 11.03 × 13.10 m, recessed gold door, Sitara, Kiswah, Mizab, then the Black Stone housing and 36-slab Shadherwan | `kaaba`, `kiswah` |
 | v6.2 | Full anisotropy, larger Sobel relief maps, shuffled stone blocks, micro layers for stone, metal and thread, pile carpets, fractured granite | `textures` and most builders |
+| v7.0 | Performance: culled clusters, up to six levels of detail, scheduled mirrors, folded post passes, grid floor lookup, warm-up behind the start button, `F3` overlay, Graphics panel and benchmark | `detail`, `simplify`, `reflections`, `floors`, `warmup`, `quality`, `profiler`, `benchmark` |
 
 ## Controls
 
@@ -64,13 +67,14 @@ In this file, update the version, feature table, limitations and next steps. Add
 | `7` `8` `9` | Expansion hall, Safa and green section, King Abdulaziz Gate and Abraj portal |
 | `M` | Cycle the Mas’a views |
 | `C`, `V`, `H` | Overview, Cinema Pass on or off, HUD on or off |
+| `F3` | Performance overlay on or off |
 
 URL hashes open a stop directly: `mataf`, `hijr`, `riwaq`, `hall`, `safa`, `masa`, `green`, `marwah`, `upper`, `dome`, `gate`, `portal`, `tower`, `clock`.
 
 ## Modules
 
 - `index.html`, `css/style.css`, and `js/main.js` provide the viewer shell, styles, and scene entry point.
-- `js/controls.js` handles surface-aware multi-floor raycast walking, Fly (`F`), and Overview (`C`).
+- `js/controls.js` handles surface-aware multi-floor walking on the height index of `js/floors.js`, Fly (`F`), and Overview (`C`).
 - `js/world.js` builds the courtyard and base world.
 - `js/kaaba.js` models the Kaaba, its Kiswah with subtle wind cloth physics, Hijr Ismail, and Maqam Ibrahim. `js/kiswah.js` draws the weave, the embroidery and the chased gold of the door.
 - `js/riwaq.js` builds the three-tier inner arcades, coffered ceilings, chandeliers, and Zamzam stations.
@@ -81,8 +85,18 @@ URL hashes open a stop directly: `mataf`, `hijr`, `riwaq`, `hall`, `safa`, `masa
 - `js/dials.js` holds the uniforms shared by the scene builders and the lighting presets: window occupancy, spire pulse, aviation blink, aerial veil and valley haze.
 - **Zone 2 completed** — `js/masa.js` builds the two-level Mas'a, Safa and Marwah rotundas, stairways, and green-lit jogging section. The controller registers the decks, balconies, landings, and treads. Press `M` to cycle through the gallery views.
 - **Zone 3 completed** — `js/skyline.js` builds the Abraj Al Bait podium, recessed granite portal, six hotel wings, clock shaft, four dials on preset time, and jeweled spire (the crown is in `js/clocktower.js`). Use `#portal` for the walking approach and `#tower` or `#clock` for aerial views. The module also builds Jabal Omar and the Makkah mountains.
-- **Zone 4 completed** — `js/atmosphere.js` manages Day (`1`), Sunset (`2`) and Night (`3`). It caches one directional shadow map, wide at sunset and covering the Mataf and inner arcades at other times. Only startup and actual lighting changes refresh the map. The cloth and its reflection continue to animate between captures. The HDR chain uses RenderPass, selective UnrealBloomPass, OutputPass with the colour grade, and FXAA. All preset values live in `PRESETS` (see Step 4). Opaque luminous materials encode their contribution in the render target alpha. When renaming or adding luminous assemblies, check `lampType` and keep ordinary marble out of bloom.
-- **Quick travel** — Use `4` for Bab al-Kaaba, `5` for Hijr Ismail and Maqam Ibrahim, `6` for the second-floor Riwaq, and `7` for the expansion hall. Repeat `8` for Safa and the green section, or `9` for King Abdulaziz Gate and the Abraj portal. `H` toggles all HUD elements including the overview marker. Grounded presets use the existing floor raycaster.
+- **Zone 4 completed** — `js/atmosphere.js` manages Day (`1`), Sunset (`2`) and Night (`3`). It caches one directional shadow map, wide at sunset and covering the Mataf and inner arcades at other times. Only startup and actual lighting changes refresh the map. The cloth and its reflection continue to animate between captures. The HDR chain uses RenderPass, selective UnrealBloomPass, one output pass with the colour grade, and FXAA. All preset values live in `PRESETS` (see Step 4). Opaque luminous materials encode their contribution in the render target alpha. When renaming or adding luminous assemblies, check `lampType` and keep ordinary marble out of bloom.
+- **Quick travel** — Use `4` for Bab al-Kaaba, `5` for Hijr Ismail and Maqam Ibrahim, `6` for the second-floor Riwaq, and `7` for the expansion hall. Repeat `8` for Safa and the green section, or `9` for King Abdulaziz Gate and the Abraj portal. `H` toggles all HUD elements including the overview marker. Grounded presets use the same floor lookup.
+
+## Performance system
+
+- **Clusters and detail** — `partition` splits batches at about 10,000 triangles or 40 m. `js/simplify.js` makes the coarser levels in web workers with the bundled meshoptimizer (`vendor/meshoptimizer`). They share the vertices of the full mesh. `scene.onBeforeRender` calls `select` for each pass, with a separate lane and hysteresis for each mirror. `detail.all()` restores the builders' geometry before an export.
+- **Mirrors** — `mirrorClock` decides when a mirror is drawn again: up to 30 times a second while walking, never while only the head turns a little, and at once after a teleport, preset, resize or floor change. The Mataf mirror is drawn ahead of the frame and skipped when an occlusion query says that its floor is hidden.
+- **Post-processing** — `gradedOutput` in `js/atmosphere.js` does the bloom add, Cinema Pass, tone mapping and dither in one pass.
+- **Walking** — `floorIndex` in `js/floors.js` answers floor heights from a 4 m grid. Floors must be registered before it is built.
+- **Warm-up** — `js/warmup.js` compiles all programs, uploads all textures and draws every cluster and level once, then waits for the GPU to finish before the start button opens.
+- **Settings** — `js/quality.js` holds the presets Auto, Ultra, High, Balanced and Performance. Auto starts at High, steps down to Balanced, and only then lowers the render scale, never under 75% and never while the processor is the limit. `?quality=balanced` in the URL overrides the saved choice.
+- **Measuring** — `benchmark.bat` serves the folder on Windows, fetches v6.2 into the ignored `.baseline` folder and opens `benchmark.html`, which runs one camera route through 16 places for both versions. Elsewhere, serve the folder and open `benchmark.html`. Compare versions only on the same machine and window size.
 
 ## Technical decisions to keep
 
@@ -91,7 +105,7 @@ URL hashes open a stop directly: `mataf`, `hijr`, `riwaq`, `hall`, `safa`, `masa
 - **Names that select behaviour** — Keep the ORM map names that start with `paving`, `marble`, `limestone` or `granite`, the roughness map names `Drawn metal` and `Cast metal`, and the `Hizam • ` material prefix. Also keep the material names `Uplight wash`, `Recessed gallery light`, `Nave skylight`, `Illuminated direction board`, `Amber lantern glass`, `Gallery ledge light`, those starting with `Light bounce`, and those listed in `CROWN`. `lampType` in `js/atmosphere.js` maps names to lamps.
 - **Shadows** — One cached 2048² directional map, refreshed only at startup and on a real preset change. The Day sun stays at 38° because the baked roof, street and piazza shadows depend on it.
 - **Presets** — A new dial goes into all three presets and the target list in `createAtmosphere`. Tests that render with `dt = 0` call `setMode(mode, true)` to skip the 0.35 s fade.
-- **Post-processing** — RenderPass, selective bloom weighted by target alpha, Cinema Pass, OutputPass with dither, FXAA. Pixel ratio is capped at 1.5.
+- **Post-processing** — RenderPass, selective bloom weighted by target alpha, one output pass with bloom add, Cinema Pass and dither, then FXAA. Pixel ratio is capped at 1.5.
 - **Relief** — Use `relief()` in `js/textures.js` for carved or cast ornament, not `bumpMap`. Colour maps are sRGB and data maps linear.
 - **Stone sampling** — `blockwork` shuffles whole blocks and `unmixed` hides the seams with ordinary sampling. Do not return to `textureGrad`: it cost 24% of the frame in the hall. Keep derivatives outside branches.
 - **Inlays** — Keep overlay faces at least 15 mm apart, or use polygon offset −1 for floor inlays.
@@ -99,9 +113,10 @@ URL hashes open a stop directly: `mataf`, `hijr`, `riwaq`, `hall`, `safa`, `masa
 
 ## Known limitations
 
-- **60 FPS is unverified.** All timings come from a software renderer. No test on a GTX 1650 or any other real GPU has been done.
-- Texture memory is an estimate of 916 MiB, without render targets. Scene setup took about 13 s on the software test machine.
-- The hall, piazza and skyline are never culled, so the main stops draw about 11–17 million triangles in 1,000–1,600 draw calls, counting the shadow and mirror passes.
+- **60 FPS on a GTX 1650 is unverified.** All timings here come from a software renderer. The user's `benchmark.bat` run decides.
+- GPU memory, counted from every WebGL allocation at 1920 × 1080, is about 1.1 GiB. Most of it is textures.
+- The busiest views (aerial, King Abdulaziz Gate, piazza) still take 1,700–2,000 draw calls and 3–4 million triangles when a mirror refreshes.
+- The start button opens later than in v6.2 (38 s against 12 s in software), because everything is compiled, uploaded and drawn once first. Even frames come sooner than before.
 - The viewer needs WebGL 2 and a keyboard to walk. Without pointer lock it falls back to drag-to-look. There are no touch controls for walking.
 - There is no drone mode (`O`), no audio (`U`) and no human crowd. Earlier briefs name the first two, but they were never built here.
 - Inscriptions use Amiri Naskh, because no freely licensed Thuluth was found.
@@ -113,8 +128,8 @@ URL hashes open a stop directly: `mataf`, `hijr`, `riwaq`, `hall`, `safa`, `masa
 
 ## Recommended next steps
 
-1. Measure frame time, GPU memory and startup on a real laptop GPU at stops `4`, `7`, `8` and `9`. Do this before adding more detail.
-2. If it is too slow, lower the Mas’a mirror height first, then the pixel-ratio cap, then the texture sizes and anisotropy. Consider a quality setting.
+1. Run `benchmark.bat` on the GTX 1650 laptop and read the saved JSON. The slowest places decide what comes next.
+2. If the processor is the limit, merge small batches that share a material, first around the gate and piazza. If the GPU is, lower the mirror lines and texture filtering for Balanced.
 3. Add a small Playwright smoke test and CI: load the page, visit the 14 stops in all three presets and fail on any console error.
 4. Check moving views on real hardware for shimmer in the cloth, stone joints and reflections.
 5. Only then add new scope, such as ambient audio, a guided camera path, touch controls or crowds.
