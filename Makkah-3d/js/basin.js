@@ -290,6 +290,6 @@ function hillsideLights(terrain) {
   lights.name = 'Hillside lamps and lanes';
   lights.renderOrder = 13;
   lights.frustumCulled = false;
-  lights.onBeforeRender = renderer => { pixels.value = renderer.getPixelRatio(); };
+  lights.onBeforeRender = renderer => { pixels.value = renderer.getPixelRatio() * dials.resolution.value; };
   return lights;
 }

@@ -10,6 +10,11 @@ import { createAtmosphere, daylight } from './atmosphere.js';
 import { buildLife } from './life.js';
 import { animateDials } from './dials.js';
 import { shareModules } from './instances.js';
+import { partition } from './detail.js';
+import { mirrorClock, visibilityProbe } from './reflections.js';
+import { createProfiler } from './profiler.js';
+import { createQuality } from './quality.js';
+import { warmUp } from './warmup.js';
 import { createControls } from './controls.js';
 
 // Register future modules with scene.add(root) and, for moving parts,
@@ -103,23 +108,73 @@ finishFittings(scene);
 // Last, once names and materials have done their work.
 export const modules = shareModules(scene, ['Hijr • brass lantern', 'Stonework and attachments'], world.walkableFloors);
 
-// Reuse the blurred reflection between cloth updates while the eye is
-// stationary. A camera move, lighting change or resize refreshes it at once.
-const reflect = reflector.onBeforeRender;
-const mirrorPose = new THREE.Matrix4();
-let lastMirror = -Infinity, mirrorMode, mirrorView;
-reflector.onBeforeRender = function (renderer, scene, view) {
-  if (view === mirrorView && mirrorMode === atmosphere.mode &&
-      elapsed - lastMirror < 1 / 15 && mirrorPose.equals(view.matrixWorld)) return;
-  reflect.call(this, renderer, scene, view);
-  mirrorPose.copy(view.matrixWorld);
-  mirrorView = view;
-  mirrorMode = atmosphere.mode;
-  lastMirror = elapsed;
+// Cut the batches into clusters with exact bounds. Nothing may rename, move or
+// repaint a static mesh after this. Floors stay whole.
+// Every floor the walk can stand on, in one list.
+export const floors = [...world.walkableFloors, ...exterior.walkableFloors ?? [], ...riwaq.walkableFloors,
+  ...exterior.roofFloors ?? [], ...masa.walkableFloors];
+export const detail = partition(scene, floors, {close: part('Kaaba precinct')});
+scene.traverse(node => { if (node.isMesh || node.isGroup) node.matrixAutoUpdate = false; });
+controls.planCamera.children[0].matrixAutoUpdate = true;       // the overview marker moves
+
+// Every pass picks its own clusters, from its own camera and resolution.
+const mirrorEye = mirrorClock();
+let mirrorDetail = 1.6, pass = camera, passHeight = 1;
+function choose(view, height) {
+  const mirrored = view !== camera && view !== controls.planCamera;
+  detail.select(view, height, mirrored ? view.layers.isEnabled(4) ? 1 : 2 : 0, mirrored ? mirrorDetail : 1);
+}
+scene.onBeforeRender = (renderer, scene, view, target) => {
+  pass = view;
+  passHeight = target ? target.height : atmosphere.size.y;
+  choose(view, passHeight);
+};
+// The cached shadow needs every caster, also those outside the view.
+const drawShadows = renderer.shadowMap.render;
+renderer.shadowMap.render = (lights, root, view) => {
+  if (root !== scene || !renderer.shadowMap.needsUpdate) return;
+  detail.all(2);
+  drawShadows.call(renderer.shadowMap, lights, root, camera);
+  choose(pass, passHeight);
 };
 
+// Draw the courtyard mirror ahead of the frame. Drawn from inside the frame,
+// as Reflector does it, Three.js looks up the program of every material twice
+// per frame, because each nesting depth counts its own changes of the lights.
+const reflect = reflector.onBeforeRender, probe = visibilityProbe(renderer);
+const floorBox = new THREE.Box3().setFromObject(reflector), frustum = new THREE.Frustum(), clip = new THREE.Matrix4();
+reflector.onBeforeRender = (renderer, scene, view) => { if (view === controls.view) probe.begin(); };
+reflector.onAfterRender = () => probe.end();
+let mirrorLines = 512, wasOverview = false;
+export const courtyardMirror = {
+  clock: mirrorEye, probe,
+  get lines() { return mirrorLines; },
+  set lines(value) { mirrorLines = value; },
+  expire() { mirrorEye.expire(); probe.assume(); },
+  resize(w, h) {
+    const share = Math.min(.5 * mirrorLines / 512, mirrorLines / h);
+    reflector.getRenderTarget().setSize(Math.ceil(w * share), Math.ceil(h * share));
+    this.expire();
+  },
+  update(renderer, scene, view, version, seconds) {
+    const plan = view === controls.planCamera;
+    if (plan !== wasOverview) { wasOverview = plan; this.expire(); }
+    if (!mirrorEye.due(view, seconds, version)) return;
+    // Out of view, or hidden behind the galleries: leave the last picture.
+    frustum.setFromProjectionMatrix(clip.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse));
+    if (!probe.seen || view.position.y < 0 || !frustum.intersectsBox(floorBox)) { mirrorEye.expire(); return; }
+    const eye = mirrorEye.aim(view, seconds, version), lens = reflector.getReflectionCamera(eye);
+    if (!plan) {
+      lens.matrixAutoUpdate = lens.matrixWorldAutoUpdate = true;
+      lens.layers.mask = reflector.getReflectionCamera(camera).layers.mask;
+    }
+    reflect.call(reflector, renderer, scene, eye);
+  }
+};
+atmosphere.mirrors.unshift(courtyardMirror);
+export const mirrors = [courtyardMirror, masa.mirror];
+
 function resize() {
-  lastMirror = -Infinity;
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
   renderer.setSize(w, h, false);
@@ -127,8 +182,7 @@ function resize() {
   camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(.51, .41 / camera.aspect)));
   camera.updateProjectionMatrix();
   controls.resize(w, h);
-  world.resize(w, h);
-  masa.mirror.resize(w, h);
+  for (const mirror of mirrors) mirror.resize(w, h);
   atmosphere.resize();
 }
 window.addEventListener('resize', resize);
@@ -150,21 +204,35 @@ document.addEventListener('fullscreenchange', () => {
   fullscreen.setAttribute('aria-label', label);
 });
 
+export const profiler = createProfiler(renderer, atmosphere, {scene, mirrors});
+export const quality = createQuality({
+  renderer, atmosphere, detail, mirrors, scene, profiler, resize,
+  set mirrorDetail(value) { mirrorDetail = value; }
+});
+
 let previous, elapsed = 0;
+const arrival = new THREE.Vector3();
 function frame(now) {
   const frameSeconds = Math.max(0, (now - (previous ?? now)) / 1000);
   const dt = Math.min(.1, frameSeconds);
   previous = now;
   elapsed += frameSeconds;
+  profiler.begin(now);
   controls.update(dt);
   const view = controls.view;
+  // After a teleport the question whether the mirror can be seen is open again.
+  if (arrival.distanceToSquared(camera.position) > 9) courtyardMirror.expire();
+  arrival.copy(camera.position);
   kaaba.update(elapsed);
-  skyline.update();
+  skyline.update(view);
   animateDials(elapsed);
   for (let i = 0; i < updatables.length; i++) updatables[i].update(dt, elapsed, view);
   atmosphere.render(view, dt);
+  profiler.end();
+  quality.update(now);
 }
-document.addEventListener('visibilitychange', () => { previous = undefined; });
+document.addEventListener('visibilitychange', () => { previous = undefined; profiler.pause(); });
+export const warm = await warmUp({renderer, scene, camera, atmosphere, detail, controls});
 renderer.setAnimationLoop(frame);
 
 // Export is idle until a landmark is requested. The HUD's data-clean rule
@@ -180,6 +248,8 @@ exportsPanel.addEventListener('click', async event => {
   try {
     const { exportGLB } = await import('./export-glb.js');
     const target = button.dataset.glb;
+    // The exporter copies the scene before its first wait.
+    detail.all();
     const data = await exportGLB(target, {
       courtyard: reflector.parent, kaaba: kaaba.volume, riwaq: riwaq.root,
       exterior: exterior.root, masa: masa.root, abraj: skyline.abraj

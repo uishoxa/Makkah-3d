@@ -55,6 +55,7 @@
           <div><span><kbd>V</kbd></span>Cinema look on / off</div>
           <div><span><kbd>Esc</kbd></span>Pause</div>
           <div><span><kbd>H</kbd></span>Show / hide HUD</div>
+          <div><span><kbd>F3</kbd></span>Performance</div>
         </div>
       </details>
     </section>
@@ -69,6 +70,23 @@
       <button data-glb="abraj-portal">Abraj podium &amp; portal</button>
       <button data-glb="mosque-complex">Entire mosque complex</button>
       <p role="status"></p>
+    </details>
+    <details id="graphics">
+      <summary>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m5 0h2M4 17h3m5 0h8"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="9.5" cy="17" r="2.5"/></svg>
+        Graphics
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+      </summary>
+      <label>Quality<select data-setting="preset"><option value="auto">Auto</option><option value="ultra">Ultra</option><option value="high">High</option><option value="balanced">Balanced</option><option value="performance">Performance</option></select></label>
+      <label>Render scale<select data-setting="scale"><option value="1">100%</option><option value="0.92">92%</option><option value="0.84">84%</option><option value="0.75">75%</option></select></label>
+      <label>Dynamic resolution<input type="checkbox" data-setting="dynamic"></label>
+      <label>Reflections<select data-setting="reflections"><option value="ultra">Ultra</option><option value="high">High</option><option value="balanced">Balanced</option><option value="low">Low</option></select></label>
+      <label>Bloom<select data-setting="bloom"><option value="full">Full</option><option value="half">Half</option><option value="off">Off</option></select></label>
+      <label>Geometry detail<select data-setting="detail"><option value="full">Full</option><option value="high">High</option><option value="balanced">Balanced</option><option value="low">Low</option></select></label>
+      <label>Texture filtering<select data-setting="filtering"><option value="16">16×</option><option value="8">8×</option><option value="4">4×</option><option value="2">2×</option></select></label>
+      <label>Anti-aliasing<input type="checkbox" data-setting="antialias"></label>
+      <label>Performance overlay (F3)<input type="checkbox" data-setting="overlay"></label>
+      <button type="button">Restore defaults</button>
     </details>
     <div class="lighting dock" role="group" aria-label="Lighting">
       <button data-light="1" aria-pressed="true" title="Makkah Day (1)">

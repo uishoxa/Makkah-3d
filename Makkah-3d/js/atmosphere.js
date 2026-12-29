@@ -4,7 +4,6 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
 import { dials } from './dials.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 export const daylight = new THREE.Vector3(-.73, .94, -.96).normalize();
@@ -294,7 +293,7 @@ function addStars(scene, sky, renderer) {
   stars.renderOrder = 11;
   stars.layers.set(2);
   stars.layers.enable(4);
-  stars.onBeforeRender = () => { pixels.value = renderer.getPixelRatio(); };
+  stars.onBeforeRender = () => { pixels.value = renderer.getPixelRatio() * dials.resolution.value; };
   scene.add(stars);
   return {level, stars};
 }
@@ -628,34 +627,33 @@ function roomLight(scene) {
   return {level, hall: hall.value};
 }
 
-// Lens and grade in one full-screen pass: gain, gamma and lift, an S-curve,
-// saturation, a vignette, and a colour fringe at the extreme edges only.
-function cinemaPass() {
-  return {
-    name: 'Cinema Pass',
-    uniforms: {
-      tDiffuse: {value: null}, fringe: {value: .0004},
+// Bloom, lens and grade ahead of the ACES curve, folded into the output pass:
+// gain, gamma and lift, an S-curve, saturation, a vignette, and a colour
+// fringe at the extreme edges only. One full-screen draw does the work of
+// three, with the same arithmetic in the same order.
+function gradedOutput() {
+  const output = new OutputPass(), {material} = output, uniforms = {
+      tBloom: {value: null}, cinema: {value: true}, fringe: {value: .0004},
       lift: {value: new THREE.Color()}, gamma: {value: new THREE.Color(1, 1, 1)}, gain: {value: new THREE.Color(1, 1, 1)},
       saturation: {value: 1}, curve: {value: 0}, vignette: {value: 0}
-    },
-    vertexShader: /* glsl */`
+  };
+  Object.assign(material.uniforms, uniforms);
+  material.fragmentShader = material.fragmentShader.replace('varying vec2 vUv;', /* glsl */`
       varying vec2 vUv;
-      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
-    fragmentShader: /* glsl */`
-      varying vec2 vUv;
-      uniform sampler2D tDiffuse;
+      uniform sampler2D tBloom;
       uniform vec3 lift, gamma, gain;
       uniform float fringe, saturation, curve, vignette;
-      void main() {
+      uniform bool cinema;
+      vec3 light(vec2 at) { return texture2D(tDiffuse, at).rgb + texture2D(tBloom, at).rgb; }
+      vec3 grade() {
         vec2 lens = vUv - .5;
         float rim = 2. * dot(lens, lens);   // 0 in the middle, 1 in the corners
-        vec4 frame = texture2D(tDiffuse, vUv);
-        vec3 c = frame.rgb;
+        vec3 c = light(vUv);
         float spread = smoothstep(.58, 1., rim);
         if (spread > 0.) {
           vec2 shift = normalize(lens) * fringe * spread;
-          c.r = texture2D(tDiffuse, vUv + shift).r;
-          c.b = texture2D(tDiffuse, vUv - shift).b;
+          c.r = light(vUv + shift).r;
+          c.b = light(vUv - shift).b;
         }
         c = pow(max(c * gain, vec3(0.)), 1. / gamma);
         float tone = dot(c, vec3(.2126, .7152, .0722));
@@ -670,9 +668,15 @@ function cinemaPass() {
         float chroma = (max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b))) / (max(c.r, max(c.g, c.b)) + 1e-4);
         c = max(vec3(0.), mix(vec3(tone), c, 1. + (saturation - 1.) * smoothstep(.10, .55, chroma)));
         c *= 1. - vignette * smoothstep(.18, 1., rim);
-        gl_FragColor = vec4(c, frame.a);
-      }`
-  };
+        return c;
+      }`)
+    .replace('gl_FragColor = texture2D( tDiffuse, vUv );', 'gl_FragColor = vec4(cinema ? grade() : light(vUv), 1.);')
+    // The dither belongs after tone mapping, where the image drops to eight
+    // bits, and stays on for both looks: half a code value of ordered noise.
+    .replace(/}\s*$/, `
+      gl_FragColor.rgb += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715)))) - .5) / 255.;
+    }`);
+  return output;
 }
 
 const shadowCasters = new Set([
@@ -771,20 +775,31 @@ export function createAtmosphere(scene, renderer, camera) {
     }
     float v = luminance(texel.rgb);
     texel.rgb *= clamp(1. - texel.a, 0., 1.);`);
-  const output = new OutputPass();
   // The Cinema Pass works on linear HDR light, ahead of the ACES curve. When
-  // it is off the composer skips it, and the frame is the ungraded one.
-  const cinema = new ShaderPass(cinemaPass()), grade = cinema.uniforms;
-  // The dither belongs after tone mapping, where the image drops to eight
-  // bits, and stays on for both looks: half a code value of ordered noise.
-  output.material.fragmentShader = output.material.fragmentShader.replace(/}\s*$/, `
-      gl_FragColor.rgb += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715)))) - .5) / 255.;
-    }`);
+  // it is off, the frame is the ungraded one.
+  const output = gradedOutput(), grade = output.material.uniforms, edges = new FXAAPass();
+  const cinema = {get enabled() { return grade.cinema.value; }, set enabled(value) { grade.cinema.value = value; }};
+  // The output pass adds the blur itself instead of blending it into the frame.
+  bloom.blendMaterial.visible = false;
+  grade.tBloom.value = bloom.renderTargetsHorizontal[0].texture;
+  // Only the finished eight-bit image is ever written to this target.
+  const finished = composer.renderTarget1;
+  finished.texture.type = THREE.UnsignedByteType;
+  finished.depthBuffer = false;
+  const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+  blank.needsUpdate = true;
+  for (const [pass, name] of [[renderPass, 'scene'], [bloom, 'post'], [output, 'post']]) {
+    const draw = pass.render;
+    pass.render = function (...all) { api.mark?.(name); draw.apply(this, all); };
+  }
   composer.addPass(renderPass);
   composer.addPass(bloom);
-  composer.addPass(cinema);
   composer.addPass(output);
-  composer.addPass(new FXAAPass()); // edge filtering in display space
+  composer.addPass(edges); // edge filtering in display space, up to full resolution
+  // Bloom works on half the frame at full quality and on a quarter below it.
+  let bloomShare = 1;
+  const sizeBloom = bloom.setSize;
+  bloom.setSize = (width, height) => sizeBloom.call(bloom, width * bloomShare, height * bloomShare);
 
   const u = sky.uniforms, bloomDials = {
     fromArray(values, at) {
@@ -861,24 +876,45 @@ export function createAtmosphere(scene, renderer, camera) {
   });
   setMode(1, true);
   const size = new THREE.Vector2(), mirrors = [];
-  let version = 0;
-  return {
+  let version = 0, scale = 1, seconds = 0;
+  function resize() {
+    renderer.getDrawingBufferSize(size).multiplyScalar(scale).round();
+    dials.resolution.value = scale;
+    composer.setSize(size.x, size.y);
+    bloom.resolution.copy(size);
+  }
+  const api = {
     get mode() { return phase.value; },
     composer,
     cinema,
     // Planar mirrors that refresh ahead of the main pass.
     mirrors,
     setMode,
-    resize() {
-      renderer.getDrawingBufferSize(size);
-      composer.setSize(size.x, size.y);
-      bloom.resolution.set(size.x, size.y);
+    resize, size,
+    // Internal resolution as a share of the canvas. The page keeps its own.
+    get scale() { return scale; },
+    set scale(value) { if (value !== scale) { scale = value; resize(); } },
+    set bloomQuality(value) {
+      bloom.enabled = value > 0;
+      grade.tBloom.value = value > 0 ? bloom.renderTargetsHorizontal[0].texture : blank;
+      if (value > 0 && value !== bloomShare) { bloomShare = value; resize(); }
     },
+    set antialias(value) {
+      edges.enabled = value;
+      output.needsSwap = value;     // the frame must stay in the same target
+    },
+    // Called with a name before each part of the frame, for the profiler.
+    mark: null,
     render(view, dt) {
       if (mixer.step(dt)) { settle(); version++; }
-      for (let i = 0; i < mirrors.length; i++) mirrors[i].update(renderer, scene, view, version + phase.value * 1e6);
+      seconds += dt;
+      view.updateMatrixWorld();
+      this.mark?.('mirror');
+      for (let i = 0; i < mirrors.length; i++) mirrors[i].update(renderer, scene, view, version + phase.value * 1e6, seconds);
       renderPass.camera = view;
       composer.render(dt);
+      this.mark?.('');
     }
   };
+  return api;
 }

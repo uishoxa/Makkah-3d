@@ -4,6 +4,8 @@ import { Color, Vector2, Vector3 } from 'three';
 // preset mixer in atmosphere.js writes them, and shaders keep a reference to
 // the same uniform objects. Nothing here is allocated or replaced per frame.
 export const dials = {
+  // Rendered share of the display resolution, for sizes given in pixels.
+  resolution: {value: 1},
   // Share of hotel rooms and city windows that are lit, and their strength.
   windows: {value: 0},
   // Spire beacon. `pulse` is the animated multiplier derived from `beacon`.

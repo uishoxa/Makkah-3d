@@ -1,3 +1,4 @@
+import { mirrorClock } from './reflections.js';
 import * as THREE from 'three';
 import { dials } from './dials.js';
 import { groundStone } from './atmosphere.js';
@@ -1170,35 +1171,35 @@ function galleryMirror(root,floors,material,levels) {
   const {mirrorMap,mirrorMatrix,mirrorLevel}=material.uniforms;
   const projection=mirror.material.uniforms.textureMatrix.value;
   mirrorMap.value=mirror.getRenderTarget().texture;
-  const local=new V(), inverse=new THREE.Matrix4(), pose=new THREE.Matrix4(), lens=new THREE.Matrix4();
-  let stamp=-1;
-  function update(renderer,scene,camera,version) {
+  const local=new V(), inverse=new THREE.Matrix4(), clock=mirrorClock();
+  let lines=512;
+  function update(renderer,scene,camera,version,seconds) {
     local.setFromMatrixPosition(camera.matrixWorld);
     root.worldToLocal(local);
     const within=local.x>-146 && local.x<281 && abs(local.z)<24 && local.y>levels[0]+.2 && local.y<20;
-    if(!within) { mirrorLevel.value=-100; stamp=-1; return; }
+    if(!within) { mirrorLevel.value=-100; clock.expire(); return; }
     const level=local.y>levels[1]+.2?levels[1]:levels[0];
-    if(stamp===version && mirrorLevel.value===level && pose.equals(camera.matrixWorld) &&
-      lens.equals(camera.projectionMatrix)) return;
+    if(mirrorLevel.value!==level) clock.expire();
+    if(!clock.due(camera,seconds,version)) return;
+    const eye=clock.aim(camera,seconds,version);
     mirrorLevel.value=level;
     mirror.position.y=level;
     mirror.updateMatrixWorld();
-    mirror.getReflectionCamera(camera).layers.set(5);
+    const lens=mirror.getReflectionCamera(eye);
+    lens.matrixAutoUpdate=lens.matrixWorldAutoUpdate=true;
+    lens.layers.set(5);
     for(let i=0;i<floors.length;i++) floors[i].visible=false;
-    mirror.onBeforeRender(renderer,scene,camera);
+    mirror.onBeforeRender(renderer,scene,eye);
     for(let i=0;i<floors.length;i++) floors[i].visible=true;
     // The helper maps its own local space. The floors supply world space.
     mirrorMatrix.value.copy(projection).multiply(inverse.copy(mirror.matrixWorld).invert());
-    pose.copy(camera.matrixWorld);
-    lens.copy(camera.projectionMatrix);
-    stamp=version;
   }
   function resize(width,height) {
-    const factor=Math.min(.5,512/height);
+    const factor=Math.min(.5*lines/512,lines/height);
     mirror.getRenderTarget().setSize(Math.ceil(width*factor),Math.ceil(height*factor));
-    stamp=-1;
+    clock.expire();
   }
-  return {update,resize};
+  return {update,resize,clock,get lines() { return lines; },set lines(value) { lines=value; }};
 }
 
 export function buildMasa(scene,world,riwaq,exterior) {

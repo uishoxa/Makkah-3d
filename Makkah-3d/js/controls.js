@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+import { floorIndex } from './floors.js';
 import { constrainSite } from './minarets.js';
 import { PLAN } from './world.js';
 
@@ -44,6 +45,8 @@ export function createControls(camera, canvas, world, kaaba, riwaq, exterior, ma
   marker.renderOrder = 100;
   planCamera.add(marker);
 
+  // False until the shaders are compiled and the textures are on the GPU.
+  let ready = false;
   let flying = false, overview = false, active = false, dragMode = false;
   let dragId = null, jump = false, grounded = true, verticalSpeed = 0;
   let supportHeight = 0, onGallery = false;
@@ -52,11 +55,7 @@ export function createControls(camera, canvas, world, kaaba, riwaq, exterior, ma
   const galleryFloors = [...(riwaq?.walkableFloors ?? []), ...(exterior?.roofFloors ?? []),
     ...(masa?.walkableFloors ?? [])];
   const walkableFloors = [...world.walkableFloors, ...(exterior?.walkableFloors ?? []), ...galleryFloors];
-  const floorRay = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0));
-  floorRay.layers.enable(5); // Mas’a floors are omitted from the Mataf mirror.
-  const floorHits = [];
-  const normalMatrix = new THREE.Matrix3(), surfaceNormal = new THREE.Vector3();
-  for (const mesh of walkableFloors) mesh.updateWorldMatrix(true, false);
+  const gallery = new Set(galleryFloors), floorAt = floorIndex(walkableFloors);
   const pressed = new Set();
   const key = code => Number(pressed.has(code));
   const events = new AbortController();
@@ -86,9 +85,9 @@ export function createControls(camera, canvas, world, kaaba, riwaq, exterior, ma
     mode.textContent = overview ? 'Overview' : flying ? 'Fly' : 'Walk';
     scale.hidden = !overview;
     descend.hidden = !flying || overview;
-    start.disabled = false;
+    start.disabled = !ready;
     start.hidden = active && !overview;
-    start.querySelector('span').textContent = overview ? 'Return to view' :
+    if (ready) start.querySelector('span').textContent = overview ? 'Return to view' :
       flying ? 'Click to Fly' : 'Click to Walk';
     status.hidden = !active || overview || !dragMode;
     status.textContent = 'Drag to look · Esc to pause';
@@ -105,6 +104,7 @@ export function createControls(camera, canvas, world, kaaba, riwaq, exterior, ma
     refresh();
   }
   function enter() {
+    if (!ready) return;
     if (overview) { setOverview(false); return; }
     if (active) return;
     // Some embedded viewers forbid pointer lock. The fallback keeps the same
@@ -116,26 +116,19 @@ export function createControls(camera, canvas, world, kaaba, riwaq, exterior, ma
       setActive(true, true);
     }
   }
+  let ceiling = 0;
+  const accept = (floor, y) => y <= ceiling || !gallery.has(floor);
   function findFloor(position, lowestY, highestY, allowTerrainStep = false) {
-    const origin = floorRay.ray.origin.copy(position);
-    origin.y -= PROBE_OFFSET;
-    floorRay.near = allowTerrainStep ? 0 : Math.max(0, origin.y - highestY - FLOOR_EPSILON);
-    floorRay.far = origin.y - lowestY + FLOOR_EPSILON;
-    if (floorRay.far < floorRay.near) return null;
-    floorHits.length = 0;
-    floorRay.intersectObjects(walkableFloors, false, floorHits);
-    for (const hit of floorHits) {
-      if (hit.point.y > highestY + FLOOR_EPSILON && galleryFloors.includes(hit.object)) continue;
-      normalMatrix.getNormalMatrix(hit.object.matrixWorld);
-      surfaceNormal.copy(hit.face.normal).applyNormalMatrix(normalMatrix);
-      if (surfaceNormal.y > .7) return hit;
-    }
-    return null;
+    // The feet of a walker pass below the probe. Only a drop may also catch
+    // a terrain tread that has risen past them.
+    const top = position.y - PROBE_OFFSET, high = allowTerrainStep ? top : Math.min(top, highestY + FLOOR_EPSILON);
+    ceiling = highestY + FLOOR_EPSILON;
+    return floorAt(position.x, position.z, lowestY - FLOOR_EPSILON, high, accept);
   }
 
   function land(position, floorHit) {
-    supportHeight = floorHit.point.y;
-    onGallery = galleryFloors.includes(floorHit.object);
+    supportHeight = floorHit.y;
+    onGallery = gallery.has(floorHit.object);
     position.y = supportHeight + EYE_HEIGHT;
     verticalSpeed = 0;
     grounded = true;
@@ -318,8 +311,8 @@ export function createControls(camera, canvas, world, kaaba, riwaq, exterior, ma
     if (grounded) {
       const floorHit = findFloor(p, supportHeight - STEP_DOWN, p.y - PROBE_OFFSET);
       if (floorHit) {
-        supportHeight = floorHit.point.y;
-        onGallery = galleryFloors.includes(floorHit.object);
+        supportHeight = floorHit.y;
+        onGallery = gallery.has(floorHit.object);
         const eyeTarget = supportHeight + EYE_HEIGHT;
         p.y = THREE.MathUtils.damp(p.y, eyeTarget, 22, dt);
         if (Math.abs(p.y - eyeTarget) < .0001) p.y = eyeTarget;
@@ -371,6 +364,8 @@ export function createControls(camera, canvas, world, kaaba, riwaq, exterior, ma
   refresh();
   return {
     planCamera, resize, update,
+    open() { ready = true; refresh(); },
+    progress(text) { start.querySelector('span').textContent = text; },
     get view() { return overview ? planCamera : camera; },
     dispose() {
       transition?.cancel();

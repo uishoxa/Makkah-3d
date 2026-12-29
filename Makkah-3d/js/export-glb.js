@@ -87,7 +87,8 @@ export async function exportGLB(target, roots) {
   }
 
   function copy(source) {
-    if (!source.visible || source.isLight || source.isCamera) return;
+    // Draw clusters repeat the instances of their parent batch.
+    if (!source.visible || source.isLight || source.isCamera || source.userData.cluster) return;
     let node;
     if (source.isMesh) {
       const count = portal ? source.userData.podiumCount : source.count;

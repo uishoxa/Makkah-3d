@@ -1678,11 +1678,13 @@ export function buildSkyline(scene,exterior,sun=new THREE.Vector3(-.73,.94,-.96)
   aviationLights(abraj,crownBeacons(),'Royal Clock Tower');
   const hands=clockHands(abraj,finish),beams=skyBeams(abraj);
   const doors=revolvingDoors(abraj,towerMaterials);
-  function update() {
+  // The doors turn on absolute time, so they may rest while nobody can see
+  // them turn. Beyond 260 m a leaf moves less than a pixel.
+  function update(view) {
     const seconds=performance.now()*.001;
     hands(seconds);
     beams.visible=dials.skyBeam.value>.002;
-    doors(seconds);
+    if(!view || view.position.distanceToSquared(abraj.position)<260*260) doors(seconds);
     mist();
   }
   const {poles,mist}=plaza(abraj,m,sun,south.center.length(),exterior);

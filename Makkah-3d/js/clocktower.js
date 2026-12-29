@@ -428,7 +428,7 @@ function jewelBody(edges) {
   const tri = (a, b, c) => { for (const p of [a, b, c]) v.push(p.x, p.y, p.z); uv.push(1, 0, 0, 1, 0, 0); };
   for (let ring = 0; ring + 1 < JEWEL.length; ring++) for (let i = 0; i < CUTS; i++) {
     const shift = JEWEL[ring][2] ? 1 : 0, a = jewelPoint(ring, i), b = jewelPoint(ring, i + 1);
-    const c = jewelPoint(ring + 1, i + shift), d = jewelPoint(ring + 1, i + shift + (shift ? 0 : 0) + 1);
+    const c = jewelPoint(ring + 1, i + shift), d = jewelPoint(ring + 1, i + shift + 1);
     tri(a, b, c); tri(b, d, c);
     edges.push([a, c, .34], [b, c, .34]);
     if (ring) edges.push([a, b, ring === 1 ? .60 : .30]);
