@@ -1397,6 +1397,7 @@ export function buildExpansionHalls(api) {
   // walls, just below the original slab. The coffers rise through its openings.
   function soffits() {
     const holes=[riwaq.roofEdge,api.naveHole,...vaults.openings()];
+    api.pockets(vaults.openings());
     const vertices=[],indices=[];
     for(const v of [footprint,...holes].flat()) vertices.push(v.x,17.191,v.y);
     for(const tri of THREE.ShapeUtils.triangulateShape(footprint.slice(),holes.map(hole=>hole.slice()))) indices.push(...tri);

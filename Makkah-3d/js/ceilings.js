@@ -6,16 +6,15 @@ import { relief } from './textures.js';
 // models/Ornamental-Ceiling.glb, read from the lighter -scene file that
 // tools/ornamental-ceiling.mjs writes. The source is a square of 6.4 m. Its rim
 // hangs at y = RIM and the surfaces rise above it.
-// Neighbouring coffers share one border: SEAM is the middle of the band that
-// carries the corner roundels.
-const HALF = 3.2, RIM = 2.983, SEAM = 2.815;
-const {abs, min, max, log, sign, sin, cos, PI, round, hypot} = Math;
+const HALF = 3.2, RIM = 2.983, FIELD = 4.25;
+const {abs, min, max, sign, sin, cos, PI, round, hypot} = Math;
 
-// Halls: the rim sits just above the inscription and the field stops 3 cm below
-// the roof slab at 17.26 m. The recess is therefore 0.55 m deep, half as deep as
-// in the model, and the baked shade keeps the look of the full depth. Nine
-// coffers of 5 m fill a bay. The middle one carries the lamp.
-const FOOT = 16.68, INNER = 7.9, RISE = .435, PLATE = 17.191;
+// Halls: the rim sits just above the inscription and the field stops 8 cm below
+// the roof surface at 17.72 m, inside a pocket cut into the underside of the
+// slab. The recess is therefore 0.96 m deep, about a third of the depth that the
+// model has at this size, and the baked shade keeps the look of the full depth.
+// One panel fills a bay and carries the lamp at its centre.
+const FOOT = 16.68, INNER = 7.9, RISE = .755, PLATE = 17.191;
 
 export function prepareCoffer(scene) {
   scene.updateWorldMatrix(true, true);
@@ -32,6 +31,10 @@ export function prepareCoffer(scene) {
       geometry.setAttribute(key, new THREE.BufferAttribute(array, size));
     }
     geometry.applyMatrix4(mesh.matrixWorld);
+    // The hidden back of the outer moulding stands above the field and would
+    // come through the roof.
+    const {position} = geometry.attributes;
+    for (let i = 0; i < position.count; i++) position.setY(i, min(position.getY(i), FIELD));
     const material = new THREE.MeshStandardMaterial({name, map, vertexColors: true, roughness: .74});
     if (!stone) {
       // glTF textures start at the top, unlike the canvas maps relief() expects.
@@ -80,42 +83,23 @@ export function carvedPlane(vertices, indices, at, tint = [.94, .82, .67]) {
   return geometry;
 }
 
-// Tiles that fill a bay: as square as possible, and close to six metres.
-function tiling(width, depth) {
-  let best = null;
-  for (let i = 1; i < 5; i++) for (let j = 1; j < 5; j++) {
-    const cost = abs(log(width * j / (depth * i))) + .3 * abs(log(width / i * 2 / 6));
-    if (!best || cost < best.cost) best = {i, j, cost};
-  }
-  return best;
-}
-
 export function hallCoffers(Assembly, m, coffer) {
   // The carving is cut into groups of about four bays with their own levels of
-  // detail. The plates and edges are light and need few draws.
+  // detail. The plates are light and need few draws.
   const stones = new Assembly('Zone 1 • carved coffers'), plates = new Assembly('Zone 1 • coffer plates');
   stones.clusterExtent = 30;
   plates.clusterExtent = 100;
-  // Each coffer ends at its seams. The outer half of the border and of its
-  // roundels follows separately along the edges of the bay.
-  const edges = ['sides', 'corners'].map(name => {
-    const pair = [new Assembly('Zone 1 • carved coffer ' + name), new Assembly('Zone 1 • coffer plate ' + name)];
-    pair[0].clusterExtent = pair[1].clusterExtent = 100;
-    return pair;
-  });
-  for (const {stone, material, geometry} of coffer.parts) {
-    const cut = slice(slice(geometry, [-SEAM, SEAM], 0), [-SEAM, SEAM], 2).translate(0, -RIM, 0);
-    const add = (part, test) => { const piece = pick(cut, test); if (piece) part.add(material, piece); };
-    add(stone ? stones : plates, (x, z) => abs(x) < SEAM && abs(z) < SEAM);
-    add(edges[0][stone ? 0 : 1], (x, z) => abs(x) < SEAM && z > SEAM);
-    add(edges[1][stone ? 0 : 1], (x, z) => x > SEAM && z > SEAM);
-  }
+  for (const {stone, material, geometry} of coffer.parts)
+    (stone ? stones : plates).add(material, geometry.clone().translate(0, -RIM, 0));
   const frames = new Assembly('Zone 1 • coffer margins');
   for (let k = 0; k < 4; k++) frames.add(m.plaster, new THREE.PlaneGeometry(16.8, .52).rotateX(PI / 2),
     8.14 * sin(k * PI / 2), FOOT + .05, 8.14 * cos(k * PI / 2), k * PI / 2);
   const roses = new Assembly('Zone 1 • ceiling roses');
   roses.drum(m.brass, .34, 1, 0, 1, 16);
   roses.drum(m.brass, 1.06, 1.06, .86, .93, 16);
+
+  const rods = new Assembly('Zone 1 • lamp rods in the coffers');
+  rods.drum(m.brass, 1, 1, 0, 1, 8);
 
   const bays = [], hung = [], known = new Map();
   const local = (bay, p) => {
@@ -124,23 +108,14 @@ export function hallCoffers(Assembly, m, coffer) {
   };
   const world = (p, yaw, x, z) => new THREE.Vector2(p.x + x * cos(yaw) + z * sin(yaw), p.y - x * sin(yaw) + z * cos(yaw));
 
+  // One panel fills a bay. A half bay takes two square ones side by side.
   function bay(p, yaw, width, depth) {
-    const w = INNER * width / 18, d = INNER * depth / 18, {i, j} = tiling(w, d), lip = HALF - SEAM;
-    const sx = w / (i * SEAM + lip), sz = d / (j * SEAM + lip), tiles = [];
-    const put = (parts, x, z, k) => {
-      const turned = k % 2 === 1, q = world(p, yaw, x, z);
-      for (const part of parts) part.place(q, yaw + k * PI / 2, turned ? sz : sx, RISE, turned ? sx : sz, FOOT);
-    };
+    const w = INNER * width / 18, d = INNER * depth / 18, tiles = [];
+    const i = max(1, round(w / d)), j = max(1, round(d / w)), sx = w / i / HALF, sz = d / j / HALF;
     frames.place(p, yaw, width / 18, 1, depth / 18);
     for (let a = 0; a < i; a++) for (let b = 0; b < j; b++) {
-      const x = (2 * a + 1 - i) * SEAM * sx, z = (2 * b + 1 - j) * SEAM * sz;
-      put([stones, plates], x, z, 0);
-      // Quarter turns, starting at the side that faces +z.
-      const outer = [b === j - 1, a === i - 1, b === 0, a === 0];
-      outer.forEach((edge, k) => {
-        if (edge) put(edges[0], x, z, k);
-        if (edge && outer[(k + 1) % 4]) put(edges[1], x, z, k);
-      });
+      const x = (2 * a + 1 - i) * w / i, z = (2 * b + 1 - j) * d / j;
+      for (const part of [stones, plates]) part.place(world(p, yaw, x, z), yaw, sx, RISE, sz, FOOT);
       tiles.push({x, z, sx, sz});
     }
     bays.push({p, yaw, w, d, tiles, open: [8.2 * width / 18, 8.2 * depth / 18]});
@@ -175,18 +150,23 @@ export function hallCoffers(Assembly, m, coffer) {
 
   // Fittings are hung once every bay is known. A rose closes each rod against
   // the stone, at the height of the carving there.
-  const ROSE = {tiers: [.46, .40], lantern: [.42, .34], pendant: [.29, .46], rings: [.17, .16]};
+  // The rods of the lamps stop at 17.2 m, so a longer one continues each.
+  const ROSE = {tiers: [.62, .30, .087], lantern: [.62, .30, .16], pendant: [.32, .24, .038], rings: [.19, .16, .046]};
   function hang() {
     for (const {p, yaw, kind, halo, spread} of hung) {
-      const [radius, tall] = ROSE[kind];
+      const [radius, tall, rod] = ROSE[kind];
       const points = kind !== 'rings' ? [p] : [5.23, 3.38].flatMap(r => Array.from({length: 8}, (_, k) =>
         world(p, yaw, .64 * r * sin(k * PI / 4), .64 * r * cos(k * PI / 4))));
-      for (const q of points) roses.place(q, yaw, radius, tall, radius, height(q) - tall + .03);
+      for (const q of points) {
+        const top = height(q);
+        roses.place(q, yaw, radius, tall, radius, top - tall + .03);
+        if (top > 17.2) rods.place(q, yaw, rod, top - 17.1, rod, 17.1);
+      }
       halo.place(p, yaw, spread, 1, spread, height(p) - .10 - 17.05);
     }
   }
   return {
-    parts: [stones, plates, ...edges.flat(), frames, roses], bay, hang, height,
+    parts: [stones, plates, frames, roses, rods], bay, hang, height,
     fixture(p, yaw, kind, halo, spread) { hung.push({p: p.clone(), yaw, kind, halo, spread}); },
     openings: () => bays.map(({p, yaw, open: [w, d]}) => [[-w, -d], [w, -d], [w, d], [-w, d]].map(([x, z]) => world(p, yaw, x, z)))
   };
@@ -217,18 +197,6 @@ export function bendCoffer(coffer, stone, {x, run, at, lift, deep}) {
   });
   if (!stone) return list;
   return [{material: coffer.stone, geometry: mergeGeometries(list.map(part => part.geometry))}];
-}
-
-// The triangles of a loose list whose centre passes a test, or null.
-function pick(geometry, test) {
-  const {position: p} = geometry.attributes, kept = [];
-  for (let i = 0; i < p.count; i += 3)
-    if (test((p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3, (p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3)) kept.push(i, i + 1, i + 2);
-  if (!kept.length) return null;
-  const result = new THREE.BufferGeometry();
-  for (const [name, {array, itemSize}] of Object.entries(geometry.attributes))
-    result.setAttribute(name, new THREE.BufferAttribute(Float32Array.from({length: kept.length * itemSize}, (_, k) => array[kept[Math.floor(k / itemSize)] * itemSize + k % itemSize]), itemSize));
-  return result;
 }
 
 // Cut every triangle at the given planes across one axis.

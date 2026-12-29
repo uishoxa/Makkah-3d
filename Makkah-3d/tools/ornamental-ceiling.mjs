@@ -9,7 +9,7 @@
 //   per vertex. Its faint grain is left out. The three carved plates keep their
 //   own artwork.
 // - The 144 small arches of the side walls stay as artwork on their plate only.
-// - Meshes are simplified within one centimetre.
+// - Meshes are simplified within four millimetres.
 // - Every vertex is darkened by the part of the room that the coffer hides from
 //   it, because no light casts shadows under a roof.
 import { NodeIO } from '@gltf-transform/core';
@@ -21,7 +21,7 @@ const [source, target] = process.argv.slice(2);
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 const doc = await io.read(source), root = doc.getRoot(), buffer = root.listBuffers()[0];
 await MeshoptSimplifier.ready;
-const ERROR = .010, HALF = 3.2;
+const ERROR = .004, HALF = 3.2;
 
 const mesh = name => root.listMeshes().find(m => m.listPrimitives()[0].getMaterial().getName() === name);
 function read(name) {

@@ -175,37 +175,22 @@ export function buildNave(api, m, kit) {
   const well = skylightWell(skylightMap(canvas));
 
   // Vault: two haunches lined with bent copies of the carved coffer, and a level
-  // crown with an octagonal eye. Each haunch has two large panels over four
-  // small ones. The ribs cover the plain strips at both ends of a bay.
+  // crown with an octagonal eye. One panel fills each
+  // haunch of a bay. The ribs cover the plain strips at both ends.
   const vault = new Assembly('Zone 1 • raised nave vault'), {coffer} = api.hallModels;
-  const middle = haunch[8].run, end = haunch[14].run, from = .22, to = 7.95, linings = [];
-  for (const {name, columns, run, lift, deep} of [
-    {name: 'large', columns: 2, run: [FLAT + .16, middle - .12], lift: .12, deep: .95},
-    {name: 'small', columns: 4, run: [middle + .12, end - .03], lift: .10, deep: .40}
-  ]) {
-    const half = columns / 2, wide = (to - from) / half, across = [];
-    for (let i = 0; i < half; i++) for (const s of [-1, 1]) across.push(s * (from + wide * (i + .5)));
-    for (const stone of [true, false]) {
-      const panel = new Assembly(`Zone 1 • ${name} vault ${stone ? 'coffers' : 'coffer plates'}`);
-      panel.clusterExtent = stone ? 15 : 60;
-      for (const {material, geometry} of bendCoffer(coffer, stone, {x: [-wide / 2, wide / 2], run, at: onHaunch, lift, deep}))
-        panel.add(material, geometry);
-      linings.push({panel, across});
-    }
-  }
+  const linings = [true, false].map(stone => {
+    const panel = new Assembly('Zone 1 • vault ' + (stone ? 'coffers' : 'coffer plates'));
+    panel.clusterExtent = stone ? 20 : 60;
+    for (const {material, geometry} of bendCoffer(coffer, stone, {x: [-7.95, 7.95], run: [FLAT + .16, haunch[14].run - .03], at: onHaunch, lift: .12, deep: .95}))
+      panel.add(material, geometry);
+    return panel;
+  });
   for (const side of [-1, 1]) {
     for (const x of [-9, 7.85]) loft(vault, m.plaster, haunch.map(p => ({...p, z: side * p.z, run: side * p.run})),
       p => [[x, p.y, p.z], [x + 1.15, p.y, p.z], 0, .3], side < 0);
-    // Gilded lengthwise mouldings frame the crown and halve the haunch.
+    // Gilded lengthwise mouldings frame the crown.
     vault.box(m.trim, 18, .34, .62, 0, CROWN - .15, side * FLAT);
     vault.box(m.brass, 18, .07, .70, 0, CROWN - .34, side * FLAT);
-    const mid = haunch[8];
-    vault.box(m.trim, 18, .30, .46, 0, mid.y - .06, side * (mid.z - .05));
-    vault.box(m.brass, 18, .06, .54, 0, mid.y - .22, side * (mid.z - .09));
-    const lower = haunch.map(p => ({...p, z: side * p.z, run: side * p.run, nz: side * p.nz}));
-    if (side < 0) lower.reverse();
-    rib(vault, m.trim, 0, .56, 0, .24, lower);
-    rib(vault, m.brass, 0, .12, .2, .29, lower);
   }
   {
     const outer = [[-9, -FLAT], [9, -FLAT], [9, FLAT], [-9, FLAT]].map(p => new THREE.Vector2(...p));
@@ -413,8 +398,8 @@ export function buildNave(api, m, kit) {
   const lamps = [], wells = [];
   for (let u = NAVE.from + 9; u < NAVE.to; u += NAVE.bay) {
     vault.place(sitePoint(u, 0), along);
-    for (const {panel, across: list} of linings) for (const x of list) for (const turn of [0, PI])
-      panel.place(sitePoint(u + x, 0), along + turn);
+    for (const panel of linings) for (const turn of [0, PI])
+      panel.place(sitePoint(u, 0), along + turn);
     eyes.place(sitePoint(u, 0), along);
     wells.push(sitePoint(u, 0));
     // The five large ornamental fittings belong to the nave alone.
@@ -437,7 +422,7 @@ export function buildNave(api, m, kit) {
   for (const u of [NAVE.from, NAVE.to]) for (const s of [-1, 1]) colliders.add(sitePoint(u, s * 15.7), across, 2.1, 1.5, 0, 17.2);
 
   return {pier, piers, pendants, lamps, wells, rim: RIM, railing,
-    parts: [vault, ...linings.map(({panel}) => panel), ribs, eyes, pillars, piers, mats, gallery, cornice, screen, markers, pendants, lift],
+    parts: [vault, ...linings, ribs, eyes, pillars, piers, mats, gallery, cornice, screen, markers, pendants, lift],
     // Column lines of the raised bays, both ends included.
     at: (u, v) => u > NAVE.from - 1 && u < NAVE.to + 1 && abs(abs(v) - NAVE.line) < 1};
 }

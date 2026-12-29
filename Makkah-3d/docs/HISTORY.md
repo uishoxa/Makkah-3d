@@ -507,3 +507,19 @@ The [front view](Hajar-al-Aswad.jpg) and [oblique view](Hajar-al-Aswad-detail.jp
 - Software renderer, not a real GPU. All 14 stops rendered in all three presets with no console, shader or network errors. One shadow light, automatic updates off, far plane 2500 m. Six more preset changes held at 225 textures, 1,540 geometries and 244 programs.
 - The hall routes, gate passages and furniture checks gave the same result as v7.3.
 - At 1280 × 720 the view from teleport `7` by Day, mirrors included, went from 812 draw calls and 2.98 million triangles to 1,029 and 4.26 million. A side bay went from 828 and 2.25 million to 995 and 3.52 million. **Frame rate on the GTX 1650 was not measured.**
+
+## v7.5 — One ceiling panel per bay
+
+The user found the nine coffers of v7.4 too small and asked for one panel in their place.
+
+- **Bays** — One copy of the model, 15.8 m wide, fills each 18 m bay. The lamp hangs from its central roundel. A half bay takes two square panels, and the narrower strips of the King Fahd axis take as many as fit.
+- **Depth** — The underside of the roof slab opens over each bay, so the panel rises to 17.64 m. The recess is 0.96 m deep instead of 0.55 m. The walked roof surface is unchanged, 8 cm above the field.
+- **Nave** — One panel fills each side of a vault bay in place of two large and four small ones. The rib and the moulding that divided it are gone.
+- **Scene file** — `Ornamental-Ceiling-scene.glb` is now simplified within 4 mm instead of 1 cm, because each copy is 2.5 times larger (19,642 triangles, 1.0 MB). With the 144 side arches as solids, teleport `7` needed 6.25 million triangles and looked the same, so they stay as artwork.
+- **Lamps** — A second rod continues each lamp from 17.2 m to the carving.
+
+### v7.5 checks
+
+- Software renderer, not a real GPU. All 14 stops rendered in all three presets with no console, shader or network errors. One shadow light, automatic updates off, far plane 2500 m. Six more preset changes held at 225 textures, 1,500 geometries and 244 programs.
+- The hall routes, gate passages and furniture checks gave the same result as v7.4. The three landmark exports completed. The roof shows no sign of the panels from above. The hidden back of the outer moulding first came 4 cm through it, so `prepareCoffer` trims it.
+- At 1280 × 720 the view from teleport `7` by Day, mirrors included, went from 1,029 draw calls and 4.26 million triangles to 888 and 3.66 million. v7.3 had 812 and 2.98 million. A side bay went from 995 and 3.52 million to 900 and 2.96 million. **Frame rate on the GTX 1650 was not measured.**

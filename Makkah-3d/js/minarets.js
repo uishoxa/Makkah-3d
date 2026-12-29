@@ -762,7 +762,7 @@ function boundary(points) {
 
 // Triangulate the actual concave outlines with an explicit courtyard hole.
 // Top, soffit and edge vertices stay separate for hard limestone arrises.
-function slab(outline,hole,y,depth,period=1,opening) {
+function slab(outline,hole,y,depth,period=1,opening,pockets=[]) {
   const holes=[hole,opening].filter(Boolean),rings=[outline,...holes];
   const triangles=THREE.ShapeUtils.triangulateShape(outline.slice(),holes.map(ring=>ring.slice()));
   const points=rings.flat(),n=points.length;
@@ -772,7 +772,13 @@ function slab(outline,hole,y,depth,period=1,opening) {
     uv.push((.8*p.x+.6*p.y)/period,(-.6*p.x+.8*p.y)/period);
   }
   for(const h of [y,y-depth]) for(const p of points) vertex(p,h);
-  for(const [a,b,c] of triangles) indices.push(c,b,a,a+n,b+n,c+n);
+  for(const [a,b,c] of triangles) indices.push(c,b,a,...pockets.length?[]:[a+n,b+n,c+n]);
+  // Only the underside opens over a pocket. What hangs below closes it.
+  if(pockets.length) {
+    const below=[...holes,...pockets],base=positions.length/3;
+    for(const p of [outline,...below].flat()) vertex(p,y-depth);
+    for(const [a,b,c] of THREE.ShapeUtils.triangulateShape(outline.slice(),below.map(ring=>ring.slice()))) indices.push(a+base,b+base,c+base);
+  }
   for(const [j,ring] of rings.entries()) {
     const outward=(j===0)===(THREE.ShapeUtils.area(ring)>0);
     for(let i=0;i<ring.length;i++) {
@@ -1377,7 +1383,8 @@ export function buildMinarets(scene,world,riwaq,sunDirection,hallModels) {
   architecture.position.y=elevation;
   root.add(architecture);
   const halls=buildExpansionHalls({Assembly,archPoint,stoneBlock,archivolt,lancet,hallModels,
-    plan,sitePoint,siteYaw,trace,boundary,frame,riwaq,architecture,colliders,deckY,base:m,edge,naveHole});
+    plan,sitePoint,siteYaw,trace,boundary,frame,riwaq,architecture,colliders,deckY,base:m,edge,naveHole,
+    pockets(list) { roof.geometry.dispose();roof.geometry=slab(plan.outline,inner,deckY,.46,6,naveHole,list); }});
   const portal=portalBay(m),lamp=gateLamp(m),crest=crenellation(m);
   const base=towerBase(m),tier=balcony(m),body=shaft(m),finial=crown(m);
   const uplights=new Assembly('Gates and minarets • '+UPLIGHTS);
