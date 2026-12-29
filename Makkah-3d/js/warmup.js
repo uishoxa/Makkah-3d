@@ -87,6 +87,12 @@ export async function warmUp({renderer, scene, camera, atmosphere, detail, contr
   // One complete frame captures the shadow and the mirrors and builds the
   // full-screen programs.
   atmosphere.render(controls.view, 0);
+  // The commands above only queue the work. Opening the start button before
+  // the GPU is through would turn the rest into one long first frame.
+  const gl = renderer.getContext(), fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  gl.flush();
+  while (gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED && !gl.isContextLost()) await new Promise(resolve => setTimeout(resolve, 20));
+  gl.deleteSync(fence);
   lap('frame');
   report.total = Math.round(performance.now() - started);
   controls.open();
