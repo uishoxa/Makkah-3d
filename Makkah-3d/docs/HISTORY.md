@@ -490,3 +490,20 @@ The [front view](Hajar-al-Aswad.jpg) and [oblique view](Hajar-al-Aswad-detail.jp
 ## Standalone coffered ceiling
 
 [Ornamental-Ceiling.glb](../models/Ornamental-Ceiling.glb) keeps the six meshes, 98,726 triangles and four embedded textures of the coffered panel. The 28 geometry and image buffers match the combined model byte for byte. The file opens in the bundled Three.js loader and retains the original scale and position. The walkable scene stays at v7.3.
+
+## v7.4 — Carved prayer hall ceilings
+
+- **Source** — `tools/ornamental-ceiling.mjs` makes `Ornamental-Ceiling-scene.glb` (0.8 MB, 12,291 triangles) from `Ornamental-Ceiling.glb` (3.5 MB, 98,726 triangles).
+  - The stone parts become one mesh with colours per vertex, simplified within one centimetre. The three carved plates keep their artwork, and relief maps are made from it at startup.
+  - The 144 small arches of the side walls held most of the triangles. They remain as artwork on the plate behind them.
+  - Each vertex is darkened by the part of the room that the coffer hides from it. This replaces shadows, which no light casts under a roof.
+- **Bays** — The painted 2048² rosette plate is gone. Each 18 m bay now has nine recessed coffers of about 5 m, close to the 6.4 m of the model. Half bays and the odd bays of the King Fahd axis take as many square coffers as fit. Neighbours meet at the middle of their border and share its roundels. The inscription band below is unchanged.
+- **Depth** — The roof slab lies 17.26 m above the hall floor, only 7 cm above the old ceiling. The rim therefore hangs at 16.68 m and the recess is 0.55 m deep, about half the depth in proportion to the model.
+- **Nave** — Each haunch of the King Abdullah vault has two large coffers over four small ones per bay, bent along the ellipse. The roundels stay round and only the straight parts stretch. The crown round the skylights and the irregular strips at the walls carry the tracery of the model.
+- **Lamps** — Every lamp hangs from the middle coffer of its bay. In the cross-aisles, where two pendants share a bay, they hang from the side coffers. Each rose ends at the height of the carving.
+
+### v7.4 checks
+
+- Software renderer, not a real GPU. All 14 stops rendered in all three presets with no console, shader or network errors. One shadow light, automatic updates off, far plane 2500 m. Six more preset changes held at 225 textures, 1,540 geometries and 244 programs.
+- The hall routes, gate passages and furniture checks gave the same result as v7.3.
+- At 1280 × 720 the view from teleport `7` by Day, mirrors included, went from 812 draw calls and 2.98 million triangles to 1,029 and 4.26 million. A side bay went from 828 and 2.25 million to 995 and 3.52 million. **Frame rate on the GTX 1650 was not measured.**

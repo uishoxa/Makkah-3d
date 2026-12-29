@@ -3,19 +3,20 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { reflection, relief } from './textures.js';
 import { prepareCarpet } from './carpets.js';
 import { prepareMushaf } from './mushaf.js';
+import { prepareCoffer } from './ceilings.js';
 
 // Every GLB of the scene, for the halls, the Riwaq and the Black Stone.
 export async function loadModels(renderer) {
   const loader = new GLTFLoader();
   // The names are case-sensitive on GitHub Pages: two pillars differ only by
   // a capital and a hyphen.
-  const [carpet, pillar, ornament, column, lantern, chair, quran, corner] = await Promise.all([
+  const [carpet, pillar, ornament, column, lantern, chair, quran, corner, coffer] = await Promise.all([
     'Carpet', 'Marble-pillar', 'Ornamental-Ceiling-and-Chandelier', 'marble_pillar', 'chandelier', 'sheikh_chair',
-    'quran_3d_free', 'Hajar-al-Aswad-Corner-scene'
+    'quran_3d_free', 'Hajar-al-Aswad-Corner-scene', 'Ornamental-Ceiling-scene'
   ].map(name => loader.loadAsync(`./models/${name}.glb`)));
   for (const {scene} of [column, lantern, chair]) simplifyMaterials(scene);
   const anisotropy = renderer.capabilities.getMaxAnisotropy();
-  for (const {scene} of [carpet, pillar, ornament, column, lantern, chair, quran, corner]) scene.traverse(mesh => {
+  for (const {scene} of [carpet, pillar, ornament, column, lantern, chair, quran, corner, coffer]) scene.traverse(mesh => {
     if (!mesh.isMesh) return;
     for (const value of Object.values(mesh.material)) {
       if (value?.isTexture) value.anisotropy = anisotropy;
@@ -37,7 +38,8 @@ export async function loadModels(renderer) {
   });
   for (const material of finishes) finish(material);
   return {carpet: prepareCarpet(carpet.scene), pillar: pillar.scene, chandelier,
-    column: column.scene, lantern: lantern.scene, chair: chair.scene, mushaf: prepareMushaf(quran.scene), corner: corner.scene};
+    column: column.scene, lantern: lantern.scene, chair: chair.scene, mushaf: prepareMushaf(quran.scene),
+    corner: corner.scene, coffer: prepareCoffer(coffer.scene)};
 }
 
 // These three files declare a clearcoat on every material, mostly at zero.

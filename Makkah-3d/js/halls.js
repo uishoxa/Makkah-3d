@@ -8,6 +8,7 @@ import { SHELF, RAHAL, DISPENSER, COUNTER, bounceFinishes, serviceFinishes, upli
 import { BOOKCASE, bookcase } from './bookcase.js';
 import { carpetRows } from './carpets.js';
 import { fitModel } from './hall-models.js';
+import { carvedPlane, hallCoffers } from './ceilings.js';
 import { ARCH_SPRING, NAVE, buildNave } from './nave.js';
 
 const {sin,cos,PI,abs,hypot,max} = Math;
@@ -44,95 +45,6 @@ function circle(ctx,x,y,r,c) {
   ctx.beginPath();
   ctx.arc(x,y,r,0,turn);
   ctx.fill();
-}
-
-// The albedo and displacement plates share the same vector paths. The
-// line widths remain in texture pixels, including the fine braided borders.
-function ceilingPlate(height) {
-  return canvas(2048,2048,(ctx,n)=>{
-    const ink=(rgb,value)=>height?'rgb('+[value,value,value]+')':rgb;
-    const rim=ink('#78614a',68),gold=ink('#bd8842',199),thin=ink('#ffefc6',236);
-    const blue=ink('#647588',93),white=ink('#f7ecd4',176);
-    ctx.fillStyle=ink('#dfc7a6',107);
-    ctx.fillRect(0,0,n,n);
-    ctx.translate(n/2,n/2);
-    function braid(r,petals,weight) {
-      for(let i=0;i<petals;i++) {
-        ctx.beginPath();
-        ctx.moveTo(0,0);
-        ctx.bezierCurveTo(.29*r,-.24*r,.55*r,.21*r,r,0);
-        ctx.bezierCurveTo(.63*r,-.31*r,.22*r,.22*r,0,0);
-        stroke(ctx,rim,weight+2);
-        stroke(ctx,thin,weight);
-        ctx.rotate(turn/petals);
-      }
-    }
-    function rosette(x,y,r,type) {
-      ctx.save();
-      ctx.translate(x,y);
-      ctx.scale(r/164,r/164);
-      polygon(ctx,8,163,PI/8);
-      ctx.fillStyle=type===2?ink('#a86f50',96):type?ink('#c9aa87',111):ink('#e3cfad',115);
-      ctx.fill();
-      for(const [w,c] of [[19,rim],[13,thin],[8,blue],[3,gold]]) stroke(ctx,c,w);
-      polygon(ctx,8,143,PI/8);
-      stroke(ctx,white,5);
-      if(type===1) braid(134,16,3);
-      else {
-        for(let k=0;k<8;k++) {
-          ctx.rotate(PI/4);
-          ctx.beginPath();
-          ctx.moveTo(-52,-127); ctx.lineTo(42,-43);ctx.lineTo(-42,43);ctx.lineTo(52,127);
-          stroke(ctx,rim,8);stroke(ctx,white,5);
-        }
-      }
-      polygon(ctx,16,84,0,58);
-      stroke(ctx,gold,4);
-      polygon(ctx,8,42,PI/8);
-      stroke(ctx,thin,4);
-      circle(ctx,0,0,15,gold);
-      ctx.restore();
-    }
-    for(let i=-2.5;i<=2.5;i++) for(let j=-2.5;j<=2.5;j++) {
-      if(max(abs(i),abs(j))===2.5) rosette(i*322,j*322,162,(i+j+5)%2);
-    }
-    rosette(0,0,445,2);
-    polygon(ctx,16,369,0,289); stroke(ctx,thin,4);
-    for(let k=0;k<8;k++) {
-      ctx.save();
-      ctx.rotate(k*PI/4);
-      ctx.beginPath();
-      ctx.moveTo(0,75);ctx.bezierCurveTo(-117,258,88,210,0,345);
-      ctx.bezierCurveTo(-98,182,107,236,0,75);
-      stroke(ctx,thin,3);
-      ctx.restore();
-    }
-    for(let k=0;k<4;k++) {
-      for(const x of [-456,-157,157,456]) rosette(x,-546,110,1);
-      for(const x of [-308,0,308]) {
-        circle(ctx,x,-552,46,rim);circle(ctx,x,-552,41,gold);
-        circle(ctx,x-4,-558,24,thin);
-      }
-      for(const x of [-643,-322,0,322,643]) {
-        ctx.save();ctx.translate(x,-643);
-        polygon(ctx,4,87);stroke(ctx,blue,10);stroke(ctx,thin,6);
-        polygon(ctx,16,62,0,34);stroke(ctx,gold,6);
-        ctx.restore();
-      }
-      for(const [y,w,c] of [[969,14,blue],[981,6,thin],[993,12,gold],[1009,10,rim]]) {
-        ctx.fillStyle=c;ctx.fillRect(-1024,-y,2048,w);
-      }
-      ctx.rotate(PI/2);
-    }
-    if(!height) {
-      const shade=ctx.createRadialGradient(0,0,450,0,0,1310);
-      shade.addColorStop(0,'rgba(255,209,130,.18)');
-      shade.addColorStop(.7,'rgba(113,70,48,.02)');
-      shade.addColorStop(1,'rgba(64,34,24,.52)');
-      ctx.fillStyle=shade;
-      ctx.fillRect(-1024,-1024,n,n);
-    }
-  },height);
 }
 
 function scrollMap() {
@@ -292,7 +204,7 @@ function contactMap(width,depth,foot,strength,reach) {
 
 function hallMaterials(base) {
   const standard=(color,opts={})=>new THREE.MeshStandardMaterial({color,roughness:.57,...opts});
-  const scroll=scrollMap(),words=friezeMap(),plate=ceilingPlate(false);
+  const scroll=scrollMap(),words=friezeMap();
   const envMap=base.gold.envMap;
   const marble=surface('marble');
   const trim=standard(0xf1e6d2,marble);
@@ -319,8 +231,6 @@ function hallMaterials(base) {
     relief:standard(0xfffbf0,{map:scroll,...relief(scroll,2.4)}),
     frieze:standard(0xffffff,{map:words,...relief(words,1.3),emissiveMap:words,
       emissive:0xffd687,emissiveIntensity:.24}),
-    ceiling:standard(0xffffff,{map:plate,...relief(ceilingPlate(true),3.2),emissiveMap:plate,
-      emissive:0xffe5cb,emissiveIntensity:.28}),
     brass:standard(0xd49847,metal(.27,.91,1.04)),
     bronze:standard(0x825024,metal(.39,.85,.77)),
     emerald:standard(0x137254,{emissive:0x11b666,emissiveIntensity:.9}),
@@ -404,7 +314,7 @@ function aislePillar(Assembly,m,model) {
 function aisleChandelier(Assembly,m,model) {
   const p=new Assembly('Zone 1 • side aisle chandeliers');
   fitModel(model,p,{width:3.9,top:17.02});
-  p.drum(m.brass,.16,.52,16.86,17.2,12);
+  p.drum(m.brass,.16,.16,16.86,17.2,12);
   return p;
 }
 function pillar(Assembly,m,high) {
@@ -504,16 +414,14 @@ function arcade(api,m,high) {
   return p;
 }
 
-// Render the ceiling as recessed relief with a stepped cornice. Side
+// The stepped cornice round every bay. The carved coffers rise inside it. Side
 // faces use separate UVs so the inscription reads correctly in each aisle.
 function ceiling(Assembly,m,high) {
-  const p=new Assembly('Zone 1 • recessed octagon and star coffers');
-  horizontal(p,m.ceiling,16.7,16.7,17.087,true);
+  const p=new Assembly('Zone 1 • coffer cornices');
   for(let i=0;i<4;i++) {
     const a=i*PI/2;
     for(const [r,w,h,d,y,mat] of [[8.68,18,1.27,.64,16.564,m.plaster],
-      [8.277,16.79,.26,.23,16.96,m.trim],[8.227,16.59,.09,.315,16.79,m.brass],
-      [8.12,16.51,.201,.45,16.671,m.trim],[8.199,16.63,.118,.39,16.01,m.bronze]]) {
+      [8.12,16.51,.201,.45,16.671,m.trim],[7.92,15.92,.05,.10,16.59,m.brass],[8.199,16.63,.118,.39,16.01,m.bronze]]) {
       if(high || h>.25) radial(p,mat,r,w,h,d,y,a);
     }
     if(high) {
@@ -557,7 +465,6 @@ function glowCross(p,m,y,r,x=0,z=0) {
 function pendant(Assembly,m,high) {
   const p=new Assembly('Zone 1 • octagonal corridor pendants');
   p.drum(m.brass,.038,.038,11.6,17.2);
-  p.drum(m.brass,.12,.29,16.74,17.2);
   lantern(p,m,0,10.48,0,1.52,high);
   if(high) glowCross(p,m,10.48,4.31);
   return p;
@@ -567,7 +474,6 @@ function chandelier(Assembly,m,high) {
   const p=new Assembly('Zone 1 • tiered brass chandeliers');
   const y=10.23;
   p.drum(m.brass,.087,.087,y,17.2,8);
-  p.drum(m.brass,.219,.65,16.57,17.2,12);
   lantern(p,m,0,y+1.33,0,1.61,high);
   lantern(p,m,0,y-1.59,0,1.36,high);
   ring(p,m.bronze,2.32,1.77,y-.18,.38,8);
@@ -1002,7 +908,7 @@ export function buildExpansionHalls(api) {
   const bookcases=new Assembly('Zone 1 • oak Quran bookcases');
   bookcase(bookcases,api.hallModels.mushaf);
   const arches=arcade(api,m,true);
-  const coffer=ceiling(Assembly,m,true);
+  const coffer=ceiling(Assembly,m,true),vaults=hallCoffers(Assembly,m,api.hallModels.coffer);
   const hanging=pendant(Assembly,m,true);
   const tiers=chandelier(Assembly,m,true);
   const rings=emeraldRings(Assembly,m,true);
@@ -1059,24 +965,6 @@ export function buildExpansionHalls(api) {
   jamb.box(m.granite,1.53,.53,.32,0,.265,.154);
   jamb.panel(m.relief,.77,3.76,0,2.75,.242);
   for(const x of [-.54,.54]) jamb.box(m.brass,.044,4.78,.04,x,2.98,.231);
-
-  // The same rosette plate closes every irregular edge bay up to the walls.
-  // It sits just below the original slab, behind the deeper coffers.
-  {
-    const rings=[footprint,riwaq.roofEdge,api.naveHole],points=rings.flat();
-    const vertices=[],uv=[],indices=[];
-    for(const v of points) {
-      vertices.push(v.x,17.191,v.y);
-      uv.push(v.dot(north)/18,v.dot(east)/18);
-    }
-    for(const tri of THREE.ShapeUtils.triangulateShape(footprint.slice(),[riwaq.roofEdge.slice(),api.naveHole.slice()])) indices.push(...tri);
-    const geo=new THREE.BufferGeometry();
-    geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
-    geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
-    geo.setIndex(indices);geo.computeVertexNormals();
-    ceilingEdge.add(m.ceiling,geo);
-  }
-  ceilingEdge.place(new V());
 
   const clearRoutes=(p,margin)=>{
     const u=p.dot(north),v=p.dot(east);
@@ -1312,12 +1200,13 @@ export function buildExpansionHalls(api) {
     }
     const spread=main?21:passage?8.5:13;
     glow.place(p,siteYaw,spread,1,spread);
-    upper.place(p,siteYaw,spread*.82,1,spread*.82);
+    vaults.fixture(p,siteYaw,main?'rings':passage?'pendant':aisle?'lantern':'tiers',upper,spread*.82);
   }
   function ceilingBay(u,v,width=18,depth=18) {
     const p=sitePoint(u,v);
     if(!fits(p,siteYaw,width-.01,depth-.01,.32)) return;
     coffer.place(p,siteYaw,width/18,1,depth/18);
+    vaults.bay(p,siteYaw,width,depth);
     stats.coffers++;
   }
 
@@ -1504,10 +1393,21 @@ export function buildExpansionHalls(api) {
     }
   }
 
+  // A plain field of the same tracery closes the irregular edge bays up to the
+  // walls, just below the original slab. The coffers rise through its openings.
+  function soffits() {
+    const holes=[riwaq.roofEdge,api.naveHole,...vaults.openings()];
+    const vertices=[],indices=[];
+    for(const v of [footprint,...holes].flat()) vertices.push(v.x,17.191,v.y);
+    for(const tri of THREE.ShapeUtils.triangulateShape(footprint.slice(),holes.map(hole=>hole.slice()))) indices.push(...tri);
+    ceilingEdge.add(api.hallModels.coffer.tracery,carvedPlane(vertices,indices,(x,y,z)=>[(x*north.x+z*north.y)/2.6,(x*east.x+z*east.y)/2.6]));
+    ceilingEdge.place(new V());
+  }
+
   const joined=(...list)=>({matrices:list.flatMap(part=>part.matrices)});
   function finish() {
-    structure();gates();wallCorners();bridgeMouths();furnish();layCarpets();courtLining();
-    for(const assembly of [post,slim,lanterns,chairs,bookcases,slimPlinths,arches,coffer,hanging,tiers,rings,rugs,screens,doorways,courtside,portals,lamps,
+    structure();gates();wallCorners();bridgeMouths();furnish();layCarpets();courtLining();soffits();vaults.hang();
+    for(const assembly of [post,slim,lanterns,chairs,bookcases,slimPlinths,arches,coffer,...vaults.parts,hanging,tiers,rings,rugs,screens,doorways,courtside,portals,lamps,
                            recessLamps,washers,cabinets,counters,plinths,borders,footing,cornice,corners,upper,pools,stars,diffusers,dark,discs,glow,ceilingEdge,head,jamb,...nave.parts]) assembly.emit(group);
     racks(riwaq,'Riwaq • Zamzam stations','Zone 1 • four-barrel Zamzam cart',stations,group);
     racks(riwaq,'Riwaq • Quran shelves','Zone 1 • Quran shelves',shelves,group);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { fitModel } from './hall-models.js';
+import { bendCoffer, carvedPlane } from './ceilings.js';
 import { dials } from './dials.js';
 import { exitMarker, serviceCabinet } from './fittings.js';
 
@@ -18,8 +19,8 @@ const RIM = 21, PANE = 22.86, GLASS = 26.6, WELL = 4.30;
 
 // Half profile: a level crown for the skylights, then an elliptical haunch.
 // Each entry holds the distance across, the height and the arc length.
-const haunch = (() => {
-  const list = [], n = 14;
+function profile(n) {
+  const list = [];
   let run = FLAT;
   for (let i = 0; i <= n; i++) {
     const a = PI / 2 * i / n, z = FLAT + (REACH - FLAT) * sin(a), y = SPRING + (CROWN - SPRING) * cos(a);
@@ -28,7 +29,15 @@ const haunch = (() => {
   }
   for (const p of list) { const l = hypot(p.nz, p.ny); p.nz /= l; p.ny /= l; }
   return list;
-})();
+}
+const haunch = profile(14), fine = profile(224);
+// Point and inward normal of the haunch at an arc length from the axis.
+function onHaunch(run) {
+  let i = 1;
+  while (i < fine.length - 1 && fine[i].run < run) i++;
+  const a = fine[i - 1], b = fine[i], t = (run - a.run) / (b.run - a.run), mix = key => a[key] + t * (b[key] - a[key]);
+  return {z: mix('z'), y: mix('y'), nz: mix('nz'), ny: mix('ny')};
+}
 const outline = [...haunch.slice().reverse().map(p => ({...p, z: -p.z, run: -p.run, nz: -p.nz})), ...haunch];
 const corner = (k, r) => [r * sin(PI / 8 + k * PI / 4), r * cos(PI / 8 + k * PI / 4)];
 
@@ -165,11 +174,28 @@ export function buildNave(api, m, kit) {
   const {canvas, archBand, ring, frameInlay, visibleFaces} = kit;
   const well = skylightWell(skylightMap(canvas));
 
-  // Vault shell: two coffered haunches and a level crown with an octagonal eye.
-  const vault = new Assembly('Zone 1 • raised nave vault');
+  // Vault: two haunches lined with bent copies of the carved coffer, and a level
+  // crown with an octagonal eye. Each haunch has two large panels over four
+  // small ones. The ribs cover the plain strips at both ends of a bay.
+  const vault = new Assembly('Zone 1 • raised nave vault'), {coffer} = api.hallModels;
+  const middle = haunch[8].run, end = haunch[14].run, from = .22, to = 7.95, linings = [];
+  for (const {name, columns, run, lift, deep} of [
+    {name: 'large', columns: 2, run: [FLAT + .16, middle - .12], lift: .12, deep: .95},
+    {name: 'small', columns: 4, run: [middle + .12, end - .03], lift: .10, deep: .40}
+  ]) {
+    const half = columns / 2, wide = (to - from) / half, across = [];
+    for (let i = 0; i < half; i++) for (const s of [-1, 1]) across.push(s * (from + wide * (i + .5)));
+    for (const stone of [true, false]) {
+      const panel = new Assembly(`Zone 1 • ${name} vault ${stone ? 'coffers' : 'coffer plates'}`);
+      panel.clusterExtent = stone ? 15 : 60;
+      for (const {material, geometry} of bendCoffer(coffer, stone, {x: [-wide / 2, wide / 2], run, at: onHaunch, lift, deep}))
+        panel.add(material, geometry);
+      linings.push({panel, across});
+    }
+  }
   for (const side of [-1, 1]) {
-    loft(vault, m.ceiling, haunch.map(p => ({...p, z: side * p.z, run: side * p.run})),
-      p => [[-9, p.y, p.z], [9, p.y, p.z], 0, 2], side < 0);
+    for (const x of [-9, 7.85]) loft(vault, m.plaster, haunch.map(p => ({...p, z: side * p.z, run: side * p.run})),
+      p => [[x, p.y, p.z], [x + 1.15, p.y, p.z], 0, .3], side < 0);
     // Gilded lengthwise mouldings frame the crown and halve the haunch.
     vault.box(m.trim, 18, .34, .62, 0, CROWN - .15, side * FLAT);
     vault.box(m.brass, 18, .07, .70, 0, CROWN - .34, side * FLAT);
@@ -184,9 +210,9 @@ export function buildNave(api, m, kit) {
   {
     const outer = [[-9, -FLAT], [9, -FLAT], [9, FLAT], [-9, FLAT]].map(p => new THREE.Vector2(...p));
     const eye = Array.from({length: 8}, (_, k) => new THREE.Vector2(...corner(k, OCULUS)));
-    const points = [...outer, ...eye], v = [], uv = [];
-    for (const p of points) { v.push(p.x, CROWN, p.y); uv.push((p.x + 9) / 9, p.y / 9 + .5); }
-    vault.add(m.ceiling, geometry(v, uv, THREE.ShapeUtils.triangulateShape(outer, [eye]).flat()));
+    const v = [];
+    for (const p of [...outer, ...eye]) v.push(p.x, CROWN, p.y);
+    vault.add(coffer.tracery, carvedPlane(v, THREE.ShapeUtils.triangulateShape(outer, [eye]).flat(), (x, y, z) => [x / 2.25, z / 2.25]));
   }
 
   const ribs = new Assembly('Zone 1 • nave vault ribs');
@@ -387,6 +413,8 @@ export function buildNave(api, m, kit) {
   const lamps = [], wells = [];
   for (let u = NAVE.from + 9; u < NAVE.to; u += NAVE.bay) {
     vault.place(sitePoint(u, 0), along);
+    for (const {panel, across: list} of linings) for (const x of list) for (const turn of [0, PI])
+      panel.place(sitePoint(u + x, 0), along + turn);
     eyes.place(sitePoint(u, 0), along);
     wells.push(sitePoint(u, 0));
     // The five large ornamental fittings belong to the nave alone.
@@ -409,7 +437,7 @@ export function buildNave(api, m, kit) {
   for (const u of [NAVE.from, NAVE.to]) for (const s of [-1, 1]) colliders.add(sitePoint(u, s * 15.7), across, 2.1, 1.5, 0, 17.2);
 
   return {pier, piers, pendants, lamps, wells, rim: RIM, railing,
-    parts: [vault, ribs, eyes, pillars, piers, mats, gallery, cornice, screen, markers, pendants, lift],
+    parts: [vault, ...linings.map(({panel}) => panel), ribs, eyes, pillars, piers, mats, gallery, cornice, screen, markers, pendants, lift],
     // Column lines of the raised bays, both ends included.
     at: (u, v) => u > NAVE.from - 1 && u < NAVE.to + 1 && abs(abs(v) - NAVE.line) < 1};
 }
