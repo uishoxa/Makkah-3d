@@ -486,3 +486,7 @@ The [front view](Hajar-al-Aswad.jpg) and [oblique view](Hajar-al-Aswad-detail.jp
 - No carpet crosses a pillar, bookcase, dispenser or cart. The hall routes, gate passages, tawaf, Hijr and Maqam routes gave the same result as v7.2.
 - The three landmark exports completed. The Kaaba precinct is now 152 MB.
 - From teleport `7` by Day the frame has 1,116 draw calls and 2.85 million triangles, against 1,071 and 2.57 million in v7.2. **Frame rate on the GTX 1650 was not measured.**
+
+## Standalone coffered ceiling
+
+[Ornamental-Ceiling.glb](../models/Ornamental-Ceiling.glb) keeps the six meshes, 98,726 triangles and four embedded textures of the coffered panel. The 28 geometry and image buffers match the combined model byte for byte. The file opens in the bundled Three.js loader and retains the original scale and position. The walkable scene stays at v7.3.

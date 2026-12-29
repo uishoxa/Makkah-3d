@@ -151,6 +151,7 @@ URL hashes open a stop directly: `mataf`, `hijr`, `riwaq`, `hall`, `safa`, `masa
 
 ## Blender export
 
+- **Standalone ceiling** — `models/Ornamental-Ceiling.glb` contains only the coffered panel, in the same coordinates as `Ornamental-Ceiling-and-Chandelier.glb`. It is a separate download. The walkthrough continues to load only the chandelier from the combined model.
 - **Standalone Black Stone models** — `models/Hajar-al-Aswad-Corner.glb` includes the fitted Kiswah, raised gold vines, granite and marble. `models/Hajar-al-Aswad.glb` contains the same silver and stone alone. Both are in metres, centred locally on the opening with +Y up and +Z outward. They are not loaded at startup. The scene uses the lighter `Hajar-al-Aswad-Corner-scene.glb` made from the first. See the [preview](docs/Hajar-al-Aswad.jpg) and the scale notes in `docs/HISTORY.md`.
 - Press Esc to release the pointer, open **Export GLB** and choose a landmark. H hides the entire HUD. The local r187 exporter and `js/export-glb.js` load on the first request. Files are generated in the browser.
 - The Kaaba precinct includes Hijr Ismail and Maqam Ibrahim. Safa and Marwah share the Mas’a gallery. The Abraj podium includes the entrance and revolving doors. Preserve the leading podium ranges recorded in `js/skyline.js` when editing the tower batches. The full complex includes Abraj and omits the sky, surrounding city, mountains, cameras and lights.
