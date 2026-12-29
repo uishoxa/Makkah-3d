@@ -98,7 +98,7 @@ exterior.root.traverse(object => {
   if (object.isInstancedMesh && exteriorTrim.has(object.name)) object.layers.set(trimLayer);
 });
 scene.add(controls.planCamera);
-// All three models are in place before the initial preset requests its one shadow capture.
+// All six models are in place before the initial preset requests its one shadow capture.
 export const atmosphere = createAtmosphere(scene, renderer, camera);
 atmosphere.mirrors.push(masa.mirror);
 shareFinishSamples(scene);
